@@ -219,8 +219,19 @@ VoiceDraft parseVoiceCommand(String text,{required List<Json> customers,
   final supplierMatches=_entities(t,suppliers,parties:true);
   final incoming=_has(t,{'اشتريت','اخذت','اخدت','جبت'}) &&
       _has(t,{'من','المورد','مورد'});
-  final supplier= fixedSupplier ?? (incoming || _has(t,{'مورد','المورد'}) ||
-      _has(t,_supplierPay) || (supplierMatches.isNotEmpty && customerMatches.isEmpty));
+  final explicitSupplier = incoming || _has(t, {'مورد', 'المورد'}) ||
+      _has(t, _supplierPay);
+  // A first-name alias inside a longer name should not compete with that name.
+  bool coveredByLongerName(_Entity match, List<_Entity> other) =>
+      other.any((candidate) =>
+          candidate.start <= match.start && candidate.end >= match.end &&
+          candidate.end - candidate.start > match.end - match.start);
+  final inferredCustomers = customerMatches
+      .where((match) => !coveredByLongerName(match, supplierMatches)).toList();
+  final inferredSuppliers = supplierMatches
+      .where((match) => !coveredByLongerName(match, customerMatches)).toList();
+  final supplier = fixedSupplier ?? (explicitSupplier ||
+      (inferredSuppliers.isNotEmpty && inferredCustomers.isEmpty));
   final returnRequested=_has(t,{'مرتجع','ارجع','رجع','رجعت','رد'});
   final kind=fixedKind ?? (returnRequested ? 'Return' :
       hasPurchase && (!hasPayment || (t.indexWhere((v)=>_purchase.any((x)=>_matches(v,x)))<pIndex))
@@ -247,8 +258,8 @@ VoiceDraft parseVoiceCommand(String text,{required List<Json> customers,
   } else if(hits.any((h)=>h.ambiguous || h.row['id']!=party!['id'])) {
     warnings.add('ورد اسم حساب مختلف أو مكرر؛ تحقق من الحساب المفتوح.');
   }
-  if(fixedSupplier==null && customerMatches.isNotEmpty && supplierMatches.isNotEmpty &&
-      !incoming && !_has(t,{'مورد','المورد'}) && !_has(t,_supplierPay)) {
+  if (fixedSupplier == null && !explicitSupplier &&
+      inferredCustomers.isNotEmpty && inferredSuppliers.isNotEmpty) {
     party=null; warnings.add('الاسم موجود بين الزبائن والموردين؛ راجع نوع الحساب.');
   }
   final invoice=kind=='Debt'||kind=='Purchase';

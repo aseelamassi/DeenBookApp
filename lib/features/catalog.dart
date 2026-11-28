@@ -17,6 +17,7 @@ import '../ui/widgets.dart';
 import '../ui/credit_limit.dart';
 import '../core/credit_limit.dart';
 import '../core/weight_pricing.dart';
+import '../core/voice_command.dart';
 import 'transaction.dart';
 
 class CatalogScreen extends StatefulWidget {
@@ -1385,8 +1386,15 @@ class _SupplierDetailState extends State<SupplierDetail> {
 }
 
 class PartyDetail extends StatefulWidget {
-  const PartyDetail({super.key, required this.id});
+  const PartyDetail({
+    super.key,
+    required this.id,
+    this.initialVoiceDraft,
+    this.onVoiceSaved,
+  });
   final String id;
+  final VoiceDraft? initialVoiceDraft;
+  final VoidCallback? onVoiceSaved;
   @override
   State<PartyDetail> createState() => _PartyDetailState();
 }
@@ -1394,6 +1402,24 @@ class PartyDetail extends StatefulWidget {
 class _PartyDetailState extends State<PartyDetail> {
   Future<Json>? future;
   DateTimeRange? range;
+  @override
+  void initState() {
+    super.initState();
+    final draft = widget.initialVoiceDraft;
+    if (draft == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final saved = await open<bool>(context, TransactionScreen(
+        kind: draft.kind,
+        party: draft.party,
+        initialVoiceDraft: draft,
+      ));
+      if (!mounted || saved != true) return;
+      widget.onVoiceSaved?.call();
+      refresh();
+    });
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();

@@ -14,6 +14,7 @@ import '../ui/credit_limit.dart';
 import 'supplier_invoice_items.dart';
 import '../core/session.dart';
 import '../core/storage.dart';
+import '../core/voice_command.dart';
 import '../ui/theme.dart';
 import '../ui/design.dart';
 import '../ui/widgets.dart';
@@ -103,12 +104,14 @@ class TransactionScreen extends StatefulWidget {
     this.kind = 'Debt',
     this.party,
     this.initialProduct,
+    this.initialVoiceDraft,
     this.voice = false,
     this.supplier = false,
   });
   final String kind;
   final Json? party, initialProduct;
   final bool voice, supplier;
+  final VoiceDraft? initialVoiceDraft;
   @override
   State<TransactionScreen> createState() => _TransactionScreenState();
 }
@@ -373,7 +376,11 @@ class _TransactionScreenState extends State<TransactionScreen> {
         itemsChanged();
       }
       if (mounted) {
-        setState(() => restoring = false);
+        setState(() {
+          restoring = false;
+          final initial = widget.initialVoiceDraft;
+          if (pending == null && initial != null) applyVoiceDraft(initial);
+        });
         if (widget.voice && pending == null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) dictate();
@@ -398,6 +405,35 @@ class _TransactionScreenState extends State<TransactionScreen> {
       c.dispose();
     }
     super.dispose();
+  }
+
+  void applyVoiceDraft(VoiceDraft result) {
+    kind = result.kind;
+    supplier = result.supplier;
+    party = result.party;
+    lines..clear()..addAll(result.lines);
+    supplierPackCounts.clear();
+    itemMode = modern && isInvoice && lines.isNotEmpty;
+    _supplierNoteEdited = true;
+    invoice.clear();
+    invoicePhotoBase64 = null;
+    invoicePhotoContentType = null;
+    total.text = result.totalCents == null ? '' : decimalMoney(result.totalCents!);
+    paid.text = result.paidCents == null ? '' : decimalMoney(result.paidCents!);
+    discount.text = '0';
+    handed.clear();
+    reference.clear();
+    method = result.method;
+    waiting = result.waiting;
+    keepChange = false;
+    counterparty.text = kind == 'Payment' || supplier ? '' : '${party?['name'] ?? ''}';
+    // Preserve the original words if a product or quantity could not be extracted.
+    note.text = result.transcript;
+    voiceRevision++;
+    voiceNeedsReview = result.warnings.isNotEmpty;
+    voiceReview = result.warnings.isEmpty
+        ? 'تمت تعبئة الحركة من الصوت. راجع الحساب والأصناف والمبالغ قبل الحفظ.'
+        : 'راجع البيانات قبل الحفظ:\n${result.warnings.join('\n')}';
   }
 
   Future<void> dictate() async {
@@ -432,34 +468,19 @@ class _TransactionScreenState extends State<TransactionScreen> {
             ]));
         if (!mounted || replace != true) return;
       }
-      setState(() {
-        kind = result.kind;
-        supplier = result.supplier;
-        party = result.party;
-        lines..clear()..addAll(result.lines);
-        supplierPackCounts.clear();
-        itemMode = modern && isInvoice && lines.isNotEmpty;
-        _supplierNoteEdited = true;
-        invoice.clear();
-        invoicePhotoBase64 = null;
-        invoicePhotoContentType = null;
-        total.text = result.totalCents == null ? '' : decimalMoney(result.totalCents!);
-        paid.text = result.paidCents == null ? '' : decimalMoney(result.paidCents!);
-        discount.text = '0';
-        handed.clear();
-        reference.clear();
-        method = result.method;
-        waiting = result.waiting;
-        keepChange = false;
-        counterparty.text = kind == 'Payment' || supplier ? '' : '${party?['name'] ?? ''}';
-        // Preserve the original words if a product or quantity could not be extracted.
-        note.text = result.transcript;
-        voiceRevision++;
-        voiceNeedsReview = result.warnings.isNotEmpty;
-        voiceReview = result.warnings.isEmpty
-            ? 'تمت تعبئة الحركة من الصوت. راجع الحساب والأصناف والمبالغ قبل الحفظ.'
-            : 'راجع البيانات قبل الحفظ:\n${result.warnings.join('\n')}';
-      });
+      if (shop != session.api.savedShopId || user != session.api.verifiedUserId) return;
+      final customerId = result.party?['id'];
+      if (widget.party == null && !result.supplier && customerId != null) {
+        var saved = false;
+        await open<void>(context, PartyDetail(
+          id: '$customerId',
+          initialVoiceDraft: result,
+          onVoiceSaved: () => saved = true,
+        ));
+        if (mounted && saved) Navigator.pop(context, true);
+        return;
+      }
+      setState(() => applyVoiceDraft(result));
     } finally {
       if (mounted) setState(() => voiceOpen = false);
     }

@@ -17,6 +17,17 @@ void main() {
       bool modern=true}) => parseVoiceCommand(s,customers:people??customers,
       suppliers:suppliers,products:products,fixedParty:fixedParty,
       fixedKind:fixedKind,fixedSupplier:fixedSupplier,modern:modern);
+  test('voice debt selects the full customer name and amount', () {
+    final draft = parse('سجّل ١٠ شيكل على محمد أحمد', people: [
+      ...customers,
+      {'id': 'ma', 'name': 'محمد أحمد', 'kind': 'Customer', 'balance': 0},
+    ]);
+    expect(draft.kind, 'Debt');
+    expect(draft.party?['id'], 'ma');
+    expect(draft.totalCents, 1000);
+    expect(draft.warnings, isEmpty);
+  });
+
   group('Palestinian voice commands',(){
     for(final phrase in [
       'يوسف اشترى مني بعشرة شيكل',

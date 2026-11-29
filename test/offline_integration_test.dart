@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:deenbook/core/api.dart';
+import 'package:deenbook/core/session.dart';
 
 import 'support/fakes.dart';
 
@@ -20,7 +21,7 @@ void main() {
       }
       if (r.path == '/api/transactions' && r.method == 'POST') {
         posted.add('${r.data['operationId']}');
-        return response({'id': 'confirmed-entry'});
+        return response({...r.data as Map, 'id': 'confirmed-entry'});
       }
       if (r.path == '/api/subscription') {
         return response({
@@ -29,6 +30,7 @@ void main() {
         });
       }
       if (r.path == '/api/customers') return response(page([party()]));
+      if (r.path == '/api/parties/customer-1') return response(party());
       if (r.path == '/api/parties/customer-1/statement') {
         return response({
           'party': party(), 'entries': <dynamic>[],
@@ -65,5 +67,70 @@ void main() {
     expect(await api.synchronize(), 1);
     expect(await api.pendingCount(), 0);
     expect(posted, ['offline-one']);
+  });
+
+  test('online confirmation errors retain the queue and show the cause', () async {
+    final dio = Dio(BaseOptions(baseUrl: 'https://test.invalid'));
+    final api = Api(MemoryStorage(), client: dio);
+    final posted = <String>[];
+    var validReceipt = false;
+    var canReadParty = false;
+    dio.httpClientAdapter = Adapter((request) {
+      switch (request.path) {
+        case '/api/auth/login':
+          return response(token());
+        case '/api/subscription':
+          return response({
+            'id': 'shop-1',
+            'userId': 'owner-1',
+            'isOwner': true,
+            'active': true,
+            'paidUntil': '2099-01-01T00:00:00Z',
+          });
+        case '/api/transactions':
+          posted.add(request.data['operationId'] as String);
+          return response({
+            if (validReceipt) ...request.data as Map,
+            'id': 'confirmed-entry',
+          });
+        case '/api/parties/customer-1':
+          return canReadParty
+              ? response(party())
+              : response({'message': 'تعذّر قراءة الحساب'}, status: 404);
+        case '/api/settings':
+          return response({});
+        default:
+          throw StateError('Unexpected request: ${request.path}');
+      }
+    });
+    final session = Session(api);
+    addTearDown(session.dispose);
+    await api.login('0599000001', 'password');
+    session.status = await api.get('/api/subscription');
+    final saved = await api.request('POST', '/api/transactions', body: {
+      'operationId': 'same-id',
+      'partyId': 'customer-1',
+      'kind': 'Debt',
+      'amount': 20,
+    });
+    expect(saved['queued'], isTrue);
+    expect(api.isOffline, isFalse);
+
+    expect(await session.synchronize(), 0);
+    expect(session.syncError, contains('رد حفظ الحركة غير مطابق'));
+    expect(session.pendingSync, 1);
+    expect(api.isOffline, isFalse);
+
+    validReceipt = true;
+    expect(await session.synchronize(), 0);
+    expect(session.syncError, contains('تعذّر قراءة الحساب'));
+    expect(session.pendingSync, 1);
+    expect(api.isOffline, isFalse);
+
+    canReadParty = true;
+    expect(await session.synchronize(), 1);
+    expect(session.syncError, isNull);
+    expect(session.pendingSync, 0);
+    expect(posted, ['same-id', 'same-id', 'same-id', 'same-id']);
   });
 }

@@ -44,7 +44,11 @@ void main() {
       });
       if (r.path == '/api/dashboard') return response({'summary': {}});
       if (r.path == '/api/transactions' && r.method == 'POST') {
-        posted.add('${r.data['operationId']}'); return response({'id': 'server-entry'});
+        posted.add('${r.data['operationId']}');
+        return response({...r.data as Map, 'id': 'server-entry'});
+      }
+      if (r.path == '/api/parties/party-1') {
+        return response({...party(), 'id': 'party-1'});
       }
       return response({});
     });

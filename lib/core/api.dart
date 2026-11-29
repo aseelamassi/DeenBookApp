@@ -15,9 +15,10 @@ typedef Json = Map<String, dynamic>;
 const defaultApiBaseUrl = 'https://api-deenbook.runasp.net';
 
 class ApiFailure implements Exception {
-  ApiFailure(this.message, {this.status});
+  ApiFailure(this.message, {this.status, this.serverUnavailable = false});
   final String message;
   final int? status;
+  final bool serverUnavailable;
   bool get uncertain => status == null || status! >= 500 || status == 409;
   @override
   String toString() => message;
@@ -45,6 +46,13 @@ class ApiFailure implements Exception {
           'handshakeexception',
           'certificate_verify_failed',
         ].any((part) => '${e.error}'.toLowerCase().contains(part));
+    final connectionFailure = switch (e.type) {
+      DioExceptionType.connectionError ||
+      DioExceptionType.connectionTimeout ||
+      DioExceptionType.receiveTimeout ||
+      DioExceptionType.sendTimeout => true,
+      _ => tlsFailure,
+    };
     return ApiFailure(
       (message?.trim().isNotEmpty == true ? message : null) ??
           switch (status) {
@@ -72,6 +80,7 @@ class ApiFailure implements Exception {
             _ => 'تعذّر إتمام الطلب. حاول مجدداً.',
           },
       status: status,
+      serverUnavailable: status == null ? connectionFailure : status >= 500,
     );
   }
 }
@@ -458,7 +467,6 @@ class Api {
     } on ApiFailure catch (e) {
       if (generation != _generation) rethrow;
       if (e.status == null || e.status! >= 500 || e.status == 409 || e.status == 429) {
-        if (e.status == null || e.status! >= 500) _setOffline(true);
         await offlineVault.recordWorkerDeleteError(shop, owner, workerId, e.message);
         return {'queued': true};
       }
@@ -693,20 +701,41 @@ class Api {
     }
     if (path == '/api/dashboard') {
       num receivables = 0, payables = 0;
-      final customers = await offlineVault.indexedItems(_shopId!, '/api/customers');
-      final suppliers = await offlineVault.indexedItems(_shopId!, '/api/suppliers');
       final seenIds = <String>{};
-      for (final (accounts, kind) in [
-        (customers, 'Customer'), (suppliers, 'Supplier'),
-      ]) {
-        for (final party in accounts) {
+      final debtors = <Json>[];
+      for (final collection in ['/api/customers', '/api/suppliers']) {
+        final isCustomer = collection == '/api/customers';
+        final accounts = {
+          for (final party in await offlineVault.indexedItems(_shopId!, collection))
+            '${party['id']}': party,
+        };
+        if (isCustomer) {
+          // Prefer fresh dashboard balances for customers returned by the server.
+          for (final row in (base['topDebtors'] as List? ?? []).whereType<Map>()) {
+            final id = '${row['id']}';
+            accounts[id] = {...?accounts[id], ...Map<String, dynamic>.from(row)};
+          }
+        }
+        final projected = OfflineCatalog.overlay(
+          collection,
+          accounts.values.toList(),
+          catalog,
+        );
+        // The downloaded accounts may cover only part of the server total.
+        // Add changes in outstanding balances to the cached summary.
+        for (final party in projected) {
           final id = '${party['id']}';
           seenIds.add(id);
-          final before = (party['balance'] as num? ?? 0).toDouble();
-          final after = before + OfflineProjection.partyDelta(id, entries);
+          final before = accounts[id]?['balance'] as num? ?? 0;
+          final after = (party['balance'] as num? ?? 0) +
+              OfflineProjection.partyDelta(id, entries);
           final change = (after > 0 ? after : 0) - (before > 0 ? before : 0);
-          if (kind == 'Customer') receivables += change;
-          if (kind == 'Supplier') payables += change;
+          if (isCustomer) {
+            receivables += change;
+            if (after != 0) debtors.add({...party, 'balance': after});
+          } else {
+            payables += change;
+          }
         }
       }
       for (final e in entries.where((e) => !seenIds.contains('${e['partyId']}'))) {
@@ -715,18 +744,9 @@ class Api {
         if (kind == 'Customer') receivables += (e['delta'] as num? ?? 0);
         if (kind == 'Supplier') payables += (e['delta'] as num? ?? 0);
       }
-      final latestDebtors = <String, Map<String, dynamic>>{
-        for (final p in customers) '${p['id']}': p,
-        // Prefer a fresh server dashboard row over an older local snapshot.
-        for (final row in (base['topDebtors'] as List? ?? []).whereType<Map>())
-          '${row['id']}': Map<String, dynamic>.from(row),
-      };
-      final debtors = latestDebtors.values.map((p) => {
-        ...p,
-        'balance': (p['balance'] as num? ?? 0) +
-            OfflineProjection.partyDelta('${p['id']}', entries),
-      }).where((p) => (p['balance'] as num? ?? 0) != 0).toList();
-      debtors.sort((a,b) => (b['balance'] as num).abs().compareTo((a['balance'] as num).abs()));
+      debtors.sort(
+        (a, b) => (b['balance'] as num).abs().compareTo((a['balance'] as num).abs()),
+      );
       final summary = Map<String, dynamic>.from(base['summary'] as Map? ?? {});
       return {
         ...base,
@@ -810,7 +830,7 @@ class Api {
     var completed = 0;
     final entries = await offlineVault.readOutbox(shop);
     final workerDeletes = await offlineVault.readWorkerDeletes(shop, owner);
-    ApiFailure? workerFailure;
+    ApiFailure? syncFailure;
     if (owner != null) {
       for (final entry in workerDeletes) {
         final workerId = '${entry['workerId']}';
@@ -820,11 +840,8 @@ class Api {
         } on ApiFailure catch (e) {
           if (generation != _generation) rethrow;
           await offlineVault.recordWorkerDeleteError(shop, owner, workerId, e.message);
-          workerFailure = e;
-          if (e.status == null || e.status! >= 500) {
-            _setOffline(true);
-            throw e;
-          }
+          syncFailure = e;
+          if (e.status == null || e.serverUnavailable) rethrow;
           // Keep the request for review/retry. Never claim the server deleted it.
           if (e.status == 401 || e.status == 403) throw e;
         }
@@ -846,7 +863,7 @@ class Api {
           if (generation != _generation || e.status == null || e.status! >= 500 || e.status == 429) rethrow;
           await offlineVault.recordWorkerRenameError(shop, owner, id, name, e.message);
           if (e.status == 401 || e.status == 403) rethrow;
-          workerFailure = e;
+          syncFailure = e;
         }
       }
     }
@@ -862,7 +879,9 @@ class Api {
       final body = Map<String,dynamic>.from(entry['body'] as Map);
       if (entry['kind'] == 'CatalogMutation') {
         final id = '${entry['operationId']}';
-        if (entry['lastError'] != null) throw ApiFailure('راجع عملية بيانات معلقة في مركز المزامنة.');
+        if (entry['lastError'] != null) {
+          throw ApiFailure('${entry['lastError']}');
+        }
         try {
           final isSettings = entry['collection']=='/api/settings';
           final response = await request('${entry['method']}', isSettings ? '/api/settings/offline' : '${entry['path']}',
@@ -898,20 +917,25 @@ class Api {
         }
       } else {
         if (entry['blocked'] == true) {
-          if (catalog.isNotEmpty) throw ApiFailure('راجع الحركة المالية المرفوضة قبل مزامنة التعديلات التالية.');
+          syncFailure ??= ApiFailure(
+            entry['lastError'] as String? ?? 'توجد حركة مالية مرفوضة تحتاج إلى مراجعة.',
+          );
+          if (catalog.isNotEmpty) throw syncFailure;
           continue;
         }
         try {
-          final response = await request('POST','/api/transactions',body:body,forceOnline:true);
-          if(response is Map && response['queued']==true) break;
+          await request('POST','/api/transactions',body:body,forceOnline:true);
           completed++;
         } on ApiFailure catch(e) {
-          if ([400,404,409,422].contains(e.status) && catalog.isEmpty) continue;
+          if ([400,404,409,422].contains(e.status) && catalog.isEmpty) {
+            syncFailure ??= e;
+            continue;
+          }
           rethrow;
         }
       }
     }
-    if (workerFailure != null) throw workerFailure;
+    if (syncFailure != null) throw syncFailure;
     return completed;
   }
 
@@ -1058,13 +1082,14 @@ class Api {
         if (generation == _generation) await clear();
         throw ApiFailure('انتهت جلسة الدخول. سجّل الدخول مجدداً.', status: 401);
       }
-      if (e.response == null) {
+      final failure = ApiFailure.from(e);
+      if (failure.serverUnavailable) {
         // Do not discard an authenticated device's local data on a network loss.
         // A lost refresh response may rotate the server token; a later 401 then
         // requires reauthentication, rather than unsafe token replay loops.
         if (generation == _generation) _setOffline(true);
       }
-      throw ApiFailure.from(e);
+      throw failure;
     }
   }
 
@@ -1111,15 +1136,17 @@ class Api {
       }
     }
 
-    Future<dynamic> snapshotOrThrow(ApiFailure error) async {
+    Future<dynamic> snapshotOrThrow(ApiFailure error, {bool localOnly = false}) async {
       if (forceOnline) {
-        if (error.status == null || error.status! >= 500) _setOffline(true);
+        if (error.serverUnavailable && generation == _generation) _setOffline(true);
+        throw error;
+      }
+      if ((!error.serverUnavailable && !localOnly) || generation != _generation) {
         throw error;
       }
       if (!subscription) _requireOfflineAccess();
       if (readable && _shopId != null &&
-          (path != '/api/workers' || _verifiedOwnerId != null) &&
-          (error.status == null || error.status! >= 500)) {
+          (path != '/api/workers' || _verifiedOwnerId != null)) {
         if (['/api/reports/summary','/api/reports/cashflow','/api/reports/purchases'].contains(path)) {
           _setOffline(true);
           return localReport(path,query);
@@ -1156,7 +1183,7 @@ class Api {
           return _withLocalMovements(path, query, saved);
         }
       }
-      if (queuedTransaction && (error.status == null || error.status! >= 500)) {
+      if (queuedTransaction) {
         _setOffline(true);
         return {'queued': true, 'operationId': transactionBody!['operationId']};
       }
@@ -1180,7 +1207,10 @@ class Api {
       if (['/api/reports/summary','/api/reports/cashflow','/api/reports/purchases'].contains(path)) return localReport(path,query);
       final cached = await offlineVault.readBestSnapshot(_shopId!, path, query);
       if (cached != null) return _withLocalMovements(path, query, cached);
-      return snapshotOrThrow(ApiFailure('البيانات غير متاحة محلياً. اتصل بالإنترنت أولاً.'));
+      return snapshotOrThrow(
+        ApiFailure('البيانات غير متاحة محلياً. اتصل بالإنترنت أولاً.'),
+        localOnly: true,
+      );
     }
     if (_offlineMode && !readable && !forceOnline && !queuedTransaction) {
       throw ApiFailure('هذه العملية تحتاج الاتصال بالخادم حالياً.');
@@ -1188,6 +1218,7 @@ class Api {
     if (_access == null) {
       return snapshotOrThrow(
         ApiFailure('البيانات غير متاحة محلياً. اتصل بالإنترنت أولاً.'),
+        localOnly: true,
       );
     }
     Future<Response<dynamic>> send() => dio.request(
@@ -1254,23 +1285,34 @@ class Api {
       }
       if (queuedTransaction) {
         final saved = result.data;
-        if (saved is! Map || '${saved['operationId']}'!='${transactionBody!['operationId']}' || '${saved['id'] ?? ''}'.isEmpty) {
+        final operationId = transactionBody!['operationId'];
+        final partyId = transactionBody['partyId'];
+        final queued = {'queued': true, 'operationId': operationId};
+        if (saved is! Map ||
+            saved['operationId'] != operationId ||
+            saved['partyId'] != partyId ||
+            '${saved['id'] ?? ''}'.isEmpty) {
+          if (!forceOnline) return queued;
           throw ApiFailure('رد حفظ الحركة غير مطابق. ستبقى العملية في قائمة المزامنة.');
         }
         final shop = _shopId!;
         dynamic card;
-        try { card = await request('GET','/api/parties/${saved['partyId']}',forceOnline:true); }
-        on ApiFailure {
+        try { card = await request('GET','/api/parties/$partyId',forceOnline:true); }
+        on ApiFailure catch (e) {
           if (generation != _generation) throw ApiFailure('تغيّرت جلسة الدخول.');
-          return {'queued':true,'operationId':transactionBody!['operationId']};
+          if (!forceOnline) return queued;
+          throw ApiFailure('تعذّر تحديث رصيد الحساب بعد استلام الحركة. ${e.message}');
         }
         if (generation != _generation || _shopId != shop) throw ApiFailure('تغيّرت جلسة الدخول.');
-        if (card is! Map) throw ApiFailure('لم يتم تحديث الرصيد بعد؛ الحركة محفوظة للمراجعة.');
+        if (card is! Map || card['id'] != partyId) {
+          if (!forceOnline) return queued;
+          throw ApiFailure('رد تحديث رصيد الحساب غير مطابق. ستبقى الحركة محفوظة للمزامنة.');
+        }
         await offlineVault.confirmCatalog(shop,'/api/transactions','${saved['id']}',saved);
         await offlineVault.confirmCatalog(shop,card['kind']=='Supplier'?'/api/suppliers':'/api/customers','${card['id']}',card);
         await offlineVault.removeTransaction(
           _shopId!,
-          '${transactionBody!['operationId']}',
+          '$operationId',
         );
       }
       return readable ? _withLocalMovements(path, query, result.data) : result.data;

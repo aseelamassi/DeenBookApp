@@ -641,7 +641,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
         message(
           context,
           queued
-              ? 'تم حفظ الحركة على الجهاز. ستُرسل عند عودة الإنترنت، ولا يظهر أثرها في رصيد الخادم بعد.'
+              ? 'تم حفظ الحركة على الجهاز بانتظار تأكيد المزامنة من الخادم.'
               : 'تمت مزامنة الحركة وحفظها على الخادم',
         );
         Navigator.pop(context, true);

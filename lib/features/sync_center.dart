@@ -44,9 +44,14 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
   }
 
   void _onSessionChanged() {
-    if (!mounted || _session == null || _revision == _session!.revision) return;
-    _revision = _session!.revision;
-    setState(() { future = load(); });
+    final session = _session;
+    if (!mounted || session == null) return;
+    setState(() {
+      if (_revision != session.revision) {
+        _revision = session.revision;
+        future = load();
+      }
+    });
   }
 
   @override
@@ -100,6 +105,8 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
               onPressed: synchronize,
             ),
             const SizedBox(height: 16),
+            if (session.syncError != null)
+              Surface(child: Text('آخر محاولة: ${session.syncError}')),
             FutureBuilder<List<Json>>(
               future: future,
               builder: (context, snapshot) {
@@ -211,8 +218,6 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
                 );
               },
             ),
-            if (session.syncError != null)
-              Surface(child: Text('آخر محاولة: ${session.syncError}')),
             const Text(
               'تُحفظ الحركات على الجهاز عند انقطاع الإنترنت. تعود المزامنة تلقائياً عند رجوع الاتصال، وعند فتح التطبيق أو رجوعه للواجهة، مع إعادة محاولة دورية أثناء الاستخدام. ويمكنك الضغط على «مزامنة الآن».',
               style: TextStyle(fontSize: 12),

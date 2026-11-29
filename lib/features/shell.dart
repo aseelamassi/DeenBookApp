@@ -209,6 +209,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                         Icon(
                           session.isOffline
                               ? Icons.cloud_off_outlined
+                              : session.syncError != null
+                              ? Icons.sync_problem
                               : Icons.cloud_upload_outlined,
                           size: 20,
                         ),
@@ -216,8 +218,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                         Expanded(
                           child: Text(
                             session.isOffline
-                                ? 'وضع دون إنترنت: الحركات الجديدة ظاهرة محليًا. ${session.pendingSync} عملية تنتظر المزامنة.'
-                                : '${session.pendingSync} عملية محفوظة بانتظار المزامنة.',
+                                ? 'تعذّر الوصول إلى الخادم. ${session.pendingSync} عملية محفوظة بانتظار المزامنة.'
+                                : session.syncError != null
+                                ? 'تعذّرت المزامنة. ${session.pendingSync} عملية محفوظة على الجهاز.'
+                                : session.syncing
+                                ? 'تجري مزامنة العمليات المحفوظة مع الخادم…'
+                                : '${session.pendingSync} عملية محفوظة بانتظار تأكيد الخادم.',
                             style: const TextStyle(fontSize: 12),
                           ),
                         ),

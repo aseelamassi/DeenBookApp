@@ -166,7 +166,9 @@ class _VoiceAssistantState extends State<_VoiceAssistant> {
           waitForResult();
         } else if (value == SpeechToText.doneStatus) {
           endRecording(
-            error: 'لم أسمع أمرًا واضحًا. حاول مرة أخرى أو اكتب الأمر.',
+            error: text.text.trim().isEmpty
+                ? 'لم أسمع أمرًا واضحًا. حاول مرة أخرى أو اكتب الأمر.'
+                : null,
           );
         }
       };
@@ -255,14 +257,8 @@ class _VoiceAssistantState extends State<_VoiceAssistant> {
     });
     try {
       final lists = await Future.wait([
-        if (widget.fixedSupplier != true)
-          catalog('/api/customers')
-        else
-          Future.value((<Json>[], false)),
-        if (widget.fixedSupplier != false)
-          catalog('/api/suppliers')
-        else
-          Future.value((<Json>[], false)),
+        catalog('/api/customers'),
+        catalog('/api/suppliers'),
         if (widget.modern)
           catalog('/api/products')
         else
@@ -279,21 +275,20 @@ class _VoiceAssistantState extends State<_VoiceAssistant> {
         suppliers: lists[1].$1,
         products: lists[2].$1,
         fixedParty: widget.fixedParty,
-        fixedKind:
-            widget.fixedKind ??
-            (operation == 'auto' ? null : operation.split(':').last),
+        fixedKind: operation == 'auto' ? null : operation.split(':').last,
+        contextualKind: widget.fixedKind,
         fixedSupplier:
             widget.fixedSupplier ??
             (operation == 'auto' ? null : operation.startsWith('supplier:')),
         modern: widget.modern,
       );
-      if (lists.any((l) => l.$2)) {
+      if (result.intent == VoiceIntent.transaction && lists.any((l) => l.$2)) {
         result.warnings.add(
           'قد تكون بعض الحسابات أو الأصناف غير متوفرة محليًا. تحقق من الاختيارات.',
         );
       }
       if (applyAutomatically &&
-          result.warnings.isEmpty &&
+          (result.warnings.isEmpty || result.totalCents != null) &&
           ModalRoute.of(context)?.isCurrent == true) {
         Navigator.pop(context, result);
         return;

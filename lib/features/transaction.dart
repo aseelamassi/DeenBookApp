@@ -427,8 +427,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
     waiting = result.waiting;
     keepChange = false;
     counterparty.text = kind == 'Payment' || supplier ? '' : '${party?['name'] ?? ''}';
-    // Preserve the original words if a product or quantity could not be extracted.
-    note.text = result.transcript;
+    note.text = result.note;
     voiceRevision++;
     voiceNeedsReview = result.warnings.isNotEmpty;
     voiceReview = result.warnings.isEmpty
@@ -456,6 +455,20 @@ class _TransactionScreenState extends State<TransactionScreen> {
       if (!mounted || result == null || pending != null) return;
       if (shop != session.api.savedShopId || user != session.api.verifiedUserId) {
         message(context, 'تغيّر الحساب. افتح شاشة الحركة من جديد.');
+        return;
+      }
+      if (result.intent == VoiceIntent.openAccount) {
+        final id = '${result.party!['id']}';
+        if (!hadInput &&
+            id == '${widget.party?['id']}' &&
+            result.supplier == supplier) {
+          Navigator.pop(context);
+        } else {
+          await open<void>(
+            context,
+            result.supplier ? SupplierDetail(id: id) : PartyDetail(id: id),
+          );
+        }
         return;
       }
       if (hadInput) {

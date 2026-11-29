@@ -25,7 +25,47 @@ void main() {
     expect(draft.kind, 'Debt');
     expect(draft.party?['id'], 'ma');
     expect(draft.totalCents, 1000);
+    expect(draft.note, isEmpty);
     expect(draft.warnings, isEmpty);
+  });
+
+  test('name-only commands open customer and supplier accounts', () {
+    for (final (name, id, supplier) in [
+      ('يوسف أحمد.', 'y', false),
+      ('أحمد المورد', 'a', true),
+    ]) {
+      final draft = parse(name);
+      expect(draft.intent, VoiceIntent.openAccount);
+      expect(draft.party?['id'], id);
+      expect(draft.supplier, supplier);
+    }
+  });
+
+  test('register distinguishes payment from debt with or without a name', () {
+    for (final (command, kind, id) in [
+      ('سجل دفعة 100 شيكل يوسف أحمد', 'Payment', 'y'),
+      ('سجل دفعة 100 شيكل', 'Payment', null),
+      ('سجل 100 شيكل', 'Debt', null),
+    ]) {
+      final draft = parse(command);
+      expect(draft.intent, VoiceIntent.transaction);
+      expect(draft.kind, kind);
+      expect(draft.party?['id'], id);
+      expect(draft.totalCents, 10000);
+      expect(draft.warnings, isEmpty);
+    }
+  });
+
+  test('only the dictated suffix becomes the note', () {
+    for (final separator in ['، ', ' ']) {
+      final draft = parse(
+        'سجل 100 شيكل على يوسف أحمد$separatorشبس وكولا وحليب 2',
+      );
+      expect(draft.note, 'شبس وكولا وحليب 2');
+      expect(draft.totalCents, 10000);
+      expect(draft.lines, isEmpty);
+      expect(draft.warnings, isEmpty);
+    }
   });
 
   group('Palestinian voice commands',(){

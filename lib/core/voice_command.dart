@@ -91,7 +91,8 @@ List<_Number> _numbers(List<String> t) {
 const _currency = {'شيكل','شواكل','شيقل','ش','شيكلات'};
 const _pay = {'دفع','دفعلي','دفعله','دفعت','دفعتله','دفعنا','سدد','سددلي',
   'سددت','سددتله','عطاني','اعطاني','اعطيت','اعطيته','عطيته','قبضت',
-  'حول','حوللي','حولت','بعتلي','وصلني','سداد','دفعتلو'};
+  'حول','حوللي','حولت','بعتلي','وصلني','سداد','دفعتلو','دفعه','قبض'};
+const _register = {'سجل', 'سجلي', 'حط', 'حطلي'};
 const _purchase = {'اشترى','اشتري','اشتريت','اخذ','اخدت','اخذت','اخد','خد',
   'خذ','جبت','باع','بعت','بعته','سجل','سجلي','حط','حطلي','دين','مشتريات','فاتوره','بضاعه'};
 const _supplierPay = {'دفعت','دفعتله','سددت','سددتله','اعطيت','اعطيته','عطيته','حولت','دفعتلو'};
@@ -184,11 +185,43 @@ List<String> _closePartyNames(List<String> tokens,List<Json> rows){
   return found;
 }
 
+enum VoiceIntent { transaction, openAccount }
+
+// Speech recognition can omit the comma before a dictated note.
+int? _noteStart(String command, List<String> tokens, List<Json> parties) {
+  if (tokens.isEmpty || !_register.contains(tokens.first)) return null;
+  final start = tokens.length > 1 && _has([tokens[1]], _pay) ? 2 : 1;
+  final amount = _readNumber(tokens, start);
+  if (amount == null || amount.end >= tokens.length ||
+      !_currency.contains(tokens[amount.end])) {
+    return null;
+  }
+  var nameStart = amount.end + 1;
+  if (nameStart < tokens.length && tokens[nameStart] == 'علي') nameStart++;
+  final match = _entities(tokens.sublist(nameStart), parties)
+      .firstOrNull;
+  if (match == null || match.start != 0 || match.ambiguous) return null;
+  final end = nameStart + match.end;
+  if (end == tokens.length ||
+      _has([tokens[end]], {..._pay, 'بنك', 'جوال', 'بال', 'عالبنك', 'بالبنك'})) {
+    return null;
+  }
+  for (final word in RegExp(r'\S+').allMatches(command)) {
+    if (_tokens(command.substring(0, word.start)).length == end) {
+      return word.start;
+    }
+  }
+  return null;
+}
+
 class VoiceDraft {
   const VoiceDraft({required this.transcript,required this.kind,required this.supplier,
     required this.party,required this.lines,required this.totalCents,
     required this.paidCents,required this.method,required this.waiting,
-    required this.warnings});
+    required this.warnings, this.intent = VoiceIntent.transaction,
+    this.note = ''});
+  final VoiceIntent intent;
+  final String note;
   final String transcript, kind, method;
   final bool supplier,waiting;
   final Json? party;
@@ -202,8 +235,35 @@ class VoiceDraft {
 /// remain editable; a warning is never treated as a successful extraction.
 VoiceDraft parseVoiceCommand(String text,{required List<Json> customers,
   required List<Json> suppliers,required List<Json> products,
-  Json? fixedParty,String? fixedKind,bool? fixedSupplier,bool modern=true}) {
-  final t=_tokens(text);
+  Json? fixedParty,String? fixedKind,String? contextualKind,
+  bool? fixedSupplier,bool modern=true}) {
+  final separator = RegExp(r'[,،\n](?![0-9٠-٩۰-۹])').firstMatch(text);
+  final spokenCommand = separator == null ? text : text.substring(0, separator.start);
+  final noteStart = separator == null
+      ? _noteStart(spokenCommand, _tokens(spokenCommand), [...customers, ...suppliers])
+      : null;
+  final command = (noteStart == null
+          ? spokenCommand
+          : spokenCommand.substring(0, noteStart))
+      .replaceFirst(RegExp(r'[.!؟?]+\s*$'), '');
+  final note = separator != null
+      ? text.substring(separator.end).trim()
+      : noteStart != null ? text.substring(noteStart).trim() : '';
+  final t=_tokens(command);
+  final accountMatches = [
+    for (final (rows, supplier) in [(customers, false), (suppliers, true)])
+      for (final match in _entities(t, rows, parties: true))
+        if (match.start == 0 && match.end == t.length) (match, supplier),
+  ];
+  if (separator == null && accountMatches.length == 1 &&
+      !accountMatches.single.$1.ambiguous) {
+    final (match, supplier) = accountMatches.single;
+    return VoiceDraft(
+      transcript: text, intent: VoiceIntent.openAccount, kind: '',
+      supplier: supplier, party: match.row, lines: [], totalCents: null,
+      paidCents: null, method: 'Cash', waiting: false, warnings: [],
+    );
+  }
   final warnings=<String>[];
   final nums=_numbers(t);
   if (_has(t,{'امبارح','مبارح','امس','اول','بكره','بكرا'})) {
@@ -212,6 +272,8 @@ VoiceDraft parseVoiceCommand(String text,{required List<Json> customers,
   final pIndex=t.indexWhere((v)=>_pay.any((x)=>_matches(v,x)));
   final hasPurchase=_has(t,_purchase);
   final hasPayment=pIndex>=0;
+  final register = t.isNotEmpty && _register.contains(t.first);
+  final registerPayment = register && pIndex == 1;
   if (hasPayment && pIndex>0 && ['ما','مش','لم','بدون','غير'].contains(t[pIndex-1])) {
     warnings.add('ورد نفي للدفع؛ تحقق من نوع الحركة ومبلغ الدفعة.');
   }
@@ -233,22 +295,28 @@ VoiceDraft parseVoiceCommand(String text,{required List<Json> customers,
   final supplier = fixedSupplier ?? (explicitSupplier ||
       (inferredSuppliers.isNotEmpty && inferredCustomers.isEmpty));
   final returnRequested=_has(t,{'مرتجع','ارجع','رجع','رجعت','رد'});
-  final kind=fixedKind ?? (returnRequested ? 'Return' :
+  final preferredKind = fixedKind ?? (register ? null : contextualKind);
+  final kind=preferredKind ?? (returnRequested ? 'Return' :
+      registerPayment ? 'Payment' :
       hasPurchase && (!hasPayment || (t.indexWhere((v)=>_purchase.any((x)=>_matches(v,x)))<pIndex))
       ? (supplier?'Purchase':'Debt') : hasPayment?'Payment':(supplier?'Purchase':'Debt'));
-  if(fixedKind==null && !hasPurchase && !hasPayment && !returnRequested) {
+  if(preferredKind==null && !hasPurchase && !hasPayment && !returnRequested) {
     warnings.add('لم يتضح نوع الحركة؛ راجع النوع قبل المتابعة.');
   }
-  if(fixedKind!=null && ((kind=='Payment' && hasPurchase && !hasPayment) ||
+  if(preferredKind!=null && ((kind=='Payment' && hasPurchase && !hasPayment) ||
       (kind!='Payment' && !hasPurchase && hasPayment))) {
     warnings.add('الكلام قد يصف نوع حركة مختلفًا عن الشاشة الحالية.');
   }
   final hits=supplier?supplierMatches:customerMatches;
   Json? party=fixedParty;
+  final amountOnly = register && nums.length == 1 &&
+      nums.single.start == (registerPayment ? 2 : 1) &&
+      (nums.single.end == t.length ||
+          (nums.single.end == t.length - 1 && _currency.contains(t.last)));
   if(party==null) {
     if(hits.length==1 && !hits.first.ambiguous) {
       party=hits.first.row;
-    } else {
+    } else if (!amountOnly) {
       warnings.add(hits.isEmpty?'لم أجد الحساب؛ اختره يدويًا.':'اسم الحساب غير محدد أو مكرر؛ اختر الحساب يدويًا.');
       if(hits.isEmpty){
         final suggestions=_closePartyNames(t,supplier?suppliers:customers);
@@ -411,9 +479,9 @@ VoiceDraft parseVoiceCommand(String text,{required List<Json> customers,
     warnings.add('حدد وسيلة الحوالة من النموذج؛ لم تُذكر بوضوح.');
   }
   final waiting=kind=='Payment'&&!supplier&&method!='Cash' &&
-    (_has(t,{'معلقه','انتظار'})||voiceNormalize(text).contains('لم تصل')||
-    voiceNormalize(text).contains('ما وصل')||voiceNormalize(text).contains('لسه ما وصل'));
+    (_has(t,{'معلقه','انتظار'})||voiceNormalize(command).contains('لم تصل')||
+    voiceNormalize(command).contains('ما وصل')||voiceNormalize(command).contains('لسه ما وصل'));
   return VoiceDraft(transcript:text,kind:kind,supplier:supplier,party:party,
     lines:entries,totalCents:total,paidCents:paid,method:method,waiting:waiting,
-    warnings:warnings.toSet().toList());
+    warnings:warnings.toSet().toList(),note:note);
 }

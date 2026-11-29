@@ -1,3 +1,4 @@
+import 'privacy.dart';
 import 'package:flutter/material.dart';
 
 import '../core/format.dart';
@@ -204,6 +205,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                 ),
+                const PrivacyLinks(),
                 const SizedBox(height: 28),
                 Text(
                   'تدخل إلى نفس حساب المحل وبياناته المحفوظة، من أي جهاز.',

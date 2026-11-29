@@ -1,3 +1,4 @@
+import 'privacy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'dart:convert';
@@ -320,6 +321,7 @@ class _AccountHelpState extends State<AccountHelp> {
                       ],
                     ),
                   ),
+                if (!widget.reset && step == 0) const PrivacyLinks(),
                 if (!widget.reset && step == 1) ...[
                   InkWell(
                     onTap: paidRegistrationCreated
@@ -924,6 +926,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
           const Text('يمكن استخدام الحسابات ذات الاشتراك الفعّال. بياناتك محفوظة.'),
           const SizedBox(height: 16),
           BusyButton(label: 'تحديث حالة الحساب', busy: busy, onPressed: refreshActivation),
+          const PrivacyLinks(),
           TextButton(onPressed: signOut, child: const Text('تسجيل الخروج')),
         ])));
     }
@@ -1387,6 +1390,7 @@ class WorkerSubscriptionLockedScreen extends StatelessWidget {
           )),
           const SizedBox(height: 12),
           BusyButton(label: 'تحديث حالة المحل', onPressed: session.reload),
+          const PrivacyLinks(),
           TextButton(onPressed: session.api.clear,
               child: const Text('تسجيل الخروج')),
         ],

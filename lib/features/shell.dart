@@ -1,3 +1,4 @@
+import 'privacy.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -905,6 +906,18 @@ class ShopDrawer extends StatelessWidget {
                     'طباعة وتصدير الحركات',
                     Icons.bar_chart_rounded,
                     () => go(const HistoryScreen()),
+                  ),
+                  tile(
+                    'سياسة الخصوصية',
+                    'البيانات والأذونات والاحتفاظ',
+                    Icons.privacy_tip_outlined,
+                    () => go(const PrivacyScreen()),
+                  ),
+                  tile(
+                    'طلب حذف الحساب والبيانات',
+                    'إرسال طلب حذف الحساب',
+                    Icons.delete_forever_outlined,
+                    () => openPrivacyWeb(context, deletionWebUri),
                   ),
                   tile(
                     'الدعم الفني',

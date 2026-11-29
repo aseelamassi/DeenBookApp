@@ -123,6 +123,29 @@ class _VoiceAssistantState extends State<_VoiceAssistant> {
       accepted = false;
     });
     try {
+      final storage = widget.api.storage;
+      if (await storage.read('voice.disclosure.v1') != 'accepted') {
+        if (!mounted) return;
+        final consent = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => AlertDialog(
+            title: const Text('استخدام الميكروفون'),
+            content: const Text('يستخدم دفتر دين الميكروفون لتحويل كلامك إلى نص وإعداد الحركة. قد يستخدم نظام التعرف الصوتي خدمة عبر الإنترنت حسب إعدادات جهازك. لا يرسل دفتر دين تسجيل الصوت إلى خادمه. يمكنك رفض الإذن وإدخال الحركة يدوياً.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('ليس الآن')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('أوافق على استخدام الميكروفون')),
+            ],
+          ),
+        );
+        if (!mounted) return;
+        if (consent != true) {
+          endRecording(error: 'يمكنك كتابة الأمر بدلاً من التسجيل.');
+          return;
+        }
+        await storage.write('voice.disclosure.v1', 'accepted');
+      }
+      if (!mounted) return;
       final ready = await speech.initialize();
       if (!mounted) return;
       if (!ready) {

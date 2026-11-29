@@ -8,6 +8,7 @@ import 'core/storage.dart';
 import 'features/auth.dart';
 import 'features/shell.dart';
 import 'features/profile.dart';
+import 'features/privacy.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -132,6 +133,7 @@ class _DeenBookAppState extends State<DeenBookApp> with WidgetsBindingObserver {
                       await session.synchronize();
                       if (!session.api.offlineExpired) await session.reload();
                     }),
+                    const PrivacyLinks(),
                     TextButton(onPressed: session.syncing ? null : () async { await session.api.clear(); }, child: const Text('إعادة تسجيل الدخول (لا تحذف الحركات المحلية)')),
                   ]),
                 ))),
@@ -150,6 +152,7 @@ class _DeenBookAppState extends State<DeenBookApp> with WidgetsBindingObserver {
                             label: 'إعادة المحاولة',
                             onPressed: session.reload,
                           ),
+                          const PrivacyLinks(),
                           TextButton(
                             onPressed: session.api.clear,
                             child: const Text('العودة للدخول'),

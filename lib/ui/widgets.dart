@@ -569,7 +569,8 @@ Widget entryTile(Json e, {String? name, bool supplier = false, VoidCallback? onC
             '${supplierInvoice ? 'دفعة فورية للمورد' : 'دفع فوري'}: ${money(e['paidNow'])}',
             style: const TextStyle(fontSize: 12),
           ),
-        if ((e['createdByName'] ?? '').toString().isNotEmpty)
+        // Local projections carry a status in createdByName, not a person.
+        if (!offlinePending && (e['createdByName'] ?? '').toString().isNotEmpty)
           Text(
             'سجّلها: ${e['createdByName']}',
             style: const TextStyle(fontSize: 11, color: muted),
@@ -585,14 +586,24 @@ Widget entryTile(Json e, {String? name, bool supplier = false, VoidCallback? onC
         if (offlinePending)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              e['offlineBlocked'] == true
-                  ? 'حركة مرفوضة وغير محتسبة. راجعها في مركز المزامنة.'
-                  : 'حركة محلية بانتظار المزامنة. غير مدرجة في الإجماليات المؤكدة.',
-              style: const TextStyle(fontSize: 12, color: Color(0xFF8B5800)),
-            ),
+            child: e['offlineBlocked'] == true
+                ? const Text(
+                    'حركة مرفوضة وغير محتسبة. راجعها في مركز المزامنة.',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF8B5800)),
+                  )
+                : const Text(
+                    'محفوظة على الجهاز',
+                    style: TextStyle(fontSize: 12, color: muted),
+                  ),
           ),
-        if (actionPending) Text(e['offlineActionError'] != null ? 'طلب الحركة يحتاج مراجعة في مركز المزامنة' : 'طلب ${e['offlineLedgerAction']=='void'?'الشطب':'التأكيد'} محفوظ بانتظار اعتماد الخادم', style: const TextStyle(color: Color(0xFF8B5800))),
+        if (actionPending)
+          e['offlineActionError'] != null
+              ? const Text('طلب الحركة يحتاج مراجعة في مركز المزامنة',
+                  style: TextStyle(color: Color(0xFF8B5800)))
+              : Text(
+                  'طلب ${e['offlineLedgerAction'] == 'void' ? 'الشطب' : 'التأكيد'} محفوظ على الجهاز',
+                  style: const TextStyle(fontSize: 12, color: muted),
+                ),
         if (onVoid != null && !offlinePending && !voided && !actionPending) ...[
           Align(
             alignment: AlignmentDirectional.centerStart,

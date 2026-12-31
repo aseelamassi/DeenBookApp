@@ -20,11 +20,34 @@ import '../core/weight_pricing.dart';
 import '../core/voice_command.dart';
 import 'transaction.dart';
 
-Widget _projectedBalanceNotice(Map party) => Surface(
-  color: paleOrange,
-  child: Text('آخر رصيد مؤكد من الخادم هو ${money(party['confirmedBalance'])}. '
-      'الرصيد المعروض تقديري حتى تتم المزامنة. تشمل الإجماليات والكشوف المشتركة الحركات المؤكدة فقط.'),
-);
+// Only show the second balance on request. A new local account has no
+// confirmed balance, even if its draft has an opening amount.
+Widget _balanceHeading(Json statement) {
+  final party = Json.from(statement['party'] as Map);
+  final label = Text(
+    balanceLabel(party),
+    style: appText(12, color: secondaryText),
+  );
+  final localAccount = statement['unconfirmedParty'] == true;
+  final confirmed = party['confirmedBalance'];
+  if (!localAccount && confirmed == null) return label;
+  return Tooltip(
+    triggerMode: TooltipTriggerMode.tap,
+    showDuration: const Duration(seconds: 5),
+    message: localAccount
+        ? 'هذا الحساب محفوظ على الجهاز.'
+        : 'يُحسب الرصيد المعروض من الحركات المتاحة على الجهاز. '
+          'آخر رصيد مؤكّد بعد المزامنة ${money(confirmed)}.',
+    child: Wrap(
+      spacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        label,
+        const Icon(Icons.info_outline_rounded, size: 16, color: secondaryText),
+      ],
+    ),
+  );
+}
 
 class CatalogScreen extends StatefulWidget {
   const CatalogScreen({
@@ -1289,16 +1312,12 @@ class _SupplierDetailState extends State<SupplierDetail> {
             .toList();
         final totals = historyTotals(entries, supplier: true);
         final balance = (supplier['balance'] as num?) ?? 0;
+        final partial = statement['offlinePartial'] == true;
+        final local = partial || supplier['confirmedBalance'] != null;
         return Width(
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              if (statement['unconfirmedParty'] != true && supplier['confirmedBalance'] != null) _projectedBalanceNotice(supplier),
-              if (statement['offlinePartial'] == true)
-                Surface(
-                  color: paleOrange,
-                  child: const Text('هذا كشف محلي جزئي؛ المعاملات السابقة التي لم تُحمّل على الجهاز تحتاج اتصالًا لعرضها.'),
-                ),
               Surface(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1330,8 +1349,7 @@ class _SupplierDetailState extends State<SupplierDetail> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(balanceLabel(supplier),
-                              style: appText(12, color: secondaryText)),
+                          _balanceHeading(statement),
                           const SizedBox(height: 4),
                           amount(balance.abs(), size: 28, color: orange),
                           if ('${supplier['category'] ?? ''}'.isNotEmpty)
@@ -1343,9 +1361,9 @@ class _SupplierDetailState extends State<SupplierDetail> {
                     const SizedBox(height: 12),
                     Row(
                       children: [
-                        Expanded(child: metric('إجمالي الفواتير', totals['invoices'])),
+                        Expanded(child: metric(local ? 'الفواتير المؤكدة' : 'إجمالي الفواتير', totals['invoices'])),
                         const SizedBox(width: 8),
-                        Expanded(child: metric('إجمالي المدفوع', totals['paid'])),
+                        Expanded(child: metric(local ? 'الدفعات المؤكدة' : 'إجمالي المدفوع', totals['paid'])),
                       ],
                     ),
                   ],
@@ -1384,7 +1402,7 @@ class _SupplierDetailState extends State<SupplierDetail> {
                     Row(
                       children: [
                         Expanded(
-                          child: Text('سجل الحركات المالي',
+                          child: Text(partial ? 'الحركات على الجهاز' : 'سجل الحركات المالي',
                               style: appText(14, weight: FontWeight.w900)),
                         ),
                         SoftTag('${entries.length}'),
@@ -1395,7 +1413,7 @@ class _SupplierDetailState extends State<SupplierDetail> {
                         style: appText(11, color: secondaryText)),
                     const SizedBox(height: 12),
                     if (entries.isEmpty)
-                      const Text('لا توجد حركات مسجلة للمورد بعد.')
+                      Text(partial ? 'لا توجد حركات محفوظة على هذا الجهاز.' : 'لا توجد حركات مسجلة للمورد بعد.')
                     else
                       for (final entry in runningStatement(statement).reversed) ...[
                         entryTile(
@@ -1532,6 +1550,8 @@ class _PartyDetailState extends State<PartyDetail> {
     builder: (c, s) {
       final ready = s.connectionState == ConnectionState.done && s.hasData;
       final data = s.data;
+      final partial = data?['offlinePartial'] == true;
+      final local = partial || data?['party']?['confirmedBalance'] != null;
       return Scaffold(
         appBar: AppBar(
           title: Text(data?['party']?['kind'] == 'Supplier'
@@ -1594,19 +1614,12 @@ class _PartyDetailState extends State<PartyDetail> {
                 child: ListView(
                   padding: const EdgeInsets.all(20),
                   children: [
-                    if (data!['unconfirmedParty'] != true && data['party']['confirmedBalance'] != null)
-                      _projectedBalanceNotice(data['party'] as Map),
-                    if (data['offlinePartial'] == true)
-                      Surface(
-                        color: paleOrange,
-                        child: const Text('هذا كشف محلي جزئي؛ يلزم الإنترنت لاسترجاع باقي الحركات القديمة.'),
-                      ),
                     Surface(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Heading(
-                            '${data['party']['name']}',
+                            '${data!['party']['name']}',
                             action: IconButton(
                               tooltip: 'تعديل البطاقة',
                               icon: const Icon(Icons.edit_outlined),
@@ -1643,10 +1656,7 @@ class _PartyDetailState extends State<PartyDetail> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  balanceLabel(Map<String, dynamic>.from(data['party'])),
-                                  style: appText(12, color: secondaryText),
-                                ),
+                                _balanceHeading(data),
                                 const SizedBox(height: 4),
                                 amount((data['party']['balance'] as num).abs(),
                                     size: 28,
@@ -1747,7 +1757,7 @@ class _PartyDetailState extends State<PartyDetail> {
                         Expanded(
                           child: Text(
                             range == null
-                                ? 'كل الحركات'
+                                ? (partial ? 'الحركات على الجهاز' : 'كل الحركات')
                                 : '${day(range!.start)} — ${day(range!.end)}',
                           ),
                         ),
@@ -1800,7 +1810,7 @@ class _PartyDetailState extends State<PartyDetail> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text('سجل الحركات المالي',
+                            Text(partial && range != null ? 'الحركات على الجهاز' : 'سجل الحركات المالي',
                                 style: appText(14, weight: FontWeight.w800)),
                             const SizedBox(height: 6),
                             Text(
@@ -1814,8 +1824,8 @@ class _PartyDetailState extends State<PartyDetail> {
                               children: [
                                 Expanded(child: metric(
                                   data['party']['kind'] == 'Supplier'
-                                      ? 'إجمالي الفواتير'
-                                      : 'إجمالي المشتريات',
+                                      ? (local ? 'الفواتير المؤكدة' : 'إجمالي الفواتير')
+                                      : (local ? 'المشتريات المؤكدة' : 'إجمالي المشتريات'),
                                   historyTotals(
                                     (data['entries'] as List)
                                         .map((e) => Map<String, dynamic>.from(e as Map))
@@ -1825,7 +1835,7 @@ class _PartyDetailState extends State<PartyDetail> {
                                 )),
                                 const SizedBox(width: 8),
                                 Expanded(child: metric(
-                                  data['party']['kind'] == 'Supplier'
+                                  data['party']['kind'] == 'Supplier' && !local
                                       ? 'مدفوع للمورد'
                                       : 'الدفعات المؤكدة',
                                   historyTotals(
@@ -1842,10 +1852,12 @@ class _PartyDetailState extends State<PartyDetail> {
                         ),
                       ),
                     if ((data['entries'] as List).isEmpty)
-                      const Empty(
-                        'لا توجد حركات',
-                        'سجّل أول عملية ليبدأ كشف الحساب.',
-                      )
+                      partial
+                          ? const Center(child: Text('لا توجد حركات محفوظة على هذا الجهاز.'))
+                          : const Empty(
+                              'لا توجد حركات',
+                              'سجّل أول عملية ليبدأ كشف الحساب.',
+                            )
                     else
                       Surface(
                         child: Column(

@@ -668,7 +668,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
         message(
           context,
           queued
-              ? 'تم حفظ الحركة على الجهاز بانتظار تأكيد المزامنة من الخادم.'
+              ? 'حُفظت الحركة على الجهاز'
               : 'تمت مزامنة الحركة وحفظها على الخادم',
         );
         Navigator.pop(context, true);

@@ -183,10 +183,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      session.syncing
-                          ? 'مزامنة…'
-                          : session.isOffline
+                      session.isOffline
                           ? 'محلي'
+                          : session.syncing
+                          ? 'مزامنة…'
                           : session.pendingSync > 0
                           ? '${session.pendingSync} معلّقة'
                           : 'محفوظ ✓',
@@ -206,9 +206,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         body: SafeArea(
           child: Column(
             children: [
-              if (session.api.needsLogin || session.isOffline || session.pendingSync > 0)
+              // Normal offline saves use the status button in the app bar.
+              // Keep the banner for problems the user can act on.
+              if (session.api.needsLogin ||
+                  (!session.isOffline && session.pendingSync > 0 && session.syncError != null))
                 Material(
-                  color: session.isOffline
+                  color: session.api.needsLogin
                       ? const Color(0xFFFFF0DF)
                       : const Color(0xFFEEF5FF),
                   child: Padding(
@@ -219,11 +222,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                     child: Row(
                       children: [
                         Icon(
-                          session.isOffline
-                              ? Icons.cloud_off_outlined
-                              : session.syncError != null
-                              ? Icons.sync_problem
-                              : Icons.cloud_upload_outlined,
+                          session.api.needsLogin
+                              ? Icons.login_outlined
+                              : Icons.sync_problem,
                           size: 20,
                         ),
                         const SizedBox(width: 8),
@@ -231,13 +232,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                           child: Text(
                             session.api.needsLogin
                                 ? 'انتهت جلسة الخادم. عملياتك محفوظة على الجهاز إلى أن تسجّل الدخول بنفس الحساب.'
-                                : session.isOffline
-                                ? 'تعذّر الوصول إلى الخادم. ${session.pendingSync} عملية محفوظة بانتظار المزامنة.'
-                                : session.syncError != null
-                                ? 'تعذّرت المزامنة. ${session.pendingSync} عملية محفوظة على الجهاز.'
-                                : session.syncing
-                                ? 'تجري مزامنة العمليات المحفوظة مع الخادم…'
-                                : '${session.pendingSync} عملية محفوظة بانتظار تأكيد الخادم.',
+                                : 'توجد عمليات تحتاج إلى مراجعة في مركز المزامنة.',
                             style: const TextStyle(fontSize: 12),
                           ),
                         ),

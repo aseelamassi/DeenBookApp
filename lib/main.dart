@@ -49,7 +49,7 @@ class _DeenBookAppState extends State<DeenBookApp> with WidgetsBindingObserver {
     if (!mounted || !session.api.signedIn) return;
     await session.checkOfflineGrace();
     if (!mounted) return;
-    if (session.api.offlineExpired && !session.syncing) unawaited(session.synchronize());
+    if (session.api.offlineExpired && !session.api.needsLogin && !session.syncing) unawaited(session.synchronize());
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -84,7 +84,7 @@ class _DeenBookAppState extends State<DeenBookApp> with WidgetsBindingObserver {
               ),
               child: Column(
                 children: [
-                  if (session.api.signedIn && !session.api.offlineExpired && session.api.grace.reminderDay != null)
+                  if (session.api.signedIn && !session.api.needsLogin && !session.api.offlineExpired && session.api.grace.reminderDay != null)
                     Material(
                       color: const Color(0xFFFFE4B5),
                       child: SafeArea(bottom: false, child: Row(children: [

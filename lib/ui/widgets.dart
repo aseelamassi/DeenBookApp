@@ -194,7 +194,9 @@ class _RemoteState extends State<Remote> {
       if (mounted && revision != widget.revision) {
         // Let FutureBuilder render this result before starting the next load.
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !_loading) setState(() => future = _load());
+          if (mounted && !_loading) setState(() {
+            future = _load();
+          });
         });
       }
     }
@@ -414,7 +416,7 @@ Widget entryTile(Json e, {String? name, bool supplier = false, VoidCallback? onC
   final offlinePending = e['offlinePending'] == true;
   final voided = e['voidedAt'] != null;
   final actionPending = e['offlineLedgerAction'] != null;
-  final value = ((e['amount'] as num?) ?? 0) - ((e['discount'] as num?) ?? 0);
+  final value = netCents(e) / 100;
   final negative = ['Payment', 'Return'].contains(e['kind']);
   // A Purchase is a supplier invoice even in the global movements list.
   // The attachment must not depend on the screen passing supplier: true.
@@ -585,8 +587,8 @@ Widget entryTile(Json e, {String? name, bool supplier = false, VoidCallback? onC
             padding: const EdgeInsets.only(top: 8),
             child: Text(
               e['offlineBlocked'] == true
-                  ? 'الحركة محفوظة محليًا وتحتاج مراجعة قبل المزامنة'
-                  : 'محفوظة على الجهاز — بانتظار المزامنة',
+                  ? 'حركة مرفوضة وغير محتسبة. راجعها في مركز المزامنة.'
+                  : 'حركة محلية بانتظار المزامنة. غير مدرجة في الإجماليات المؤكدة.',
               style: const TextStyle(fontSize: 12, color: Color(0xFF8B5800)),
             ),
           ),

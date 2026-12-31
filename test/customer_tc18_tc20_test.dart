@@ -11,6 +11,7 @@ import 'package:deenbook/ui/credit_limit.dart';
 import 'package:deenbook/ui/theme.dart';
 import 'package:deenbook/ui/widgets.dart';
 import 'support/fakes.dart';
+import 'support/network_frames.dart';
 
 class _SlowCustomerApi extends Api {
   _SlowCustomerApi() : super(MemoryStorage());
@@ -72,7 +73,7 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
 
     requests.last.complete(page([{...party(), 'name': 'زبون محدّث'}]));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
     expect(find.text('زبون محدّث'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -118,7 +119,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final session = (await tester.runAsync(sessionWithNearLimit))!;
     await tester.pumpWidget(wrap(session));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
 
     expect(find.text('اقترب من السقف 🔴'), findsOneWidget);
     final accountSurface = tester.widget<Surface>(
@@ -160,12 +161,12 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final session = (await tester.runAsync(sessionWithNearLimit))!;
     await tester.pumpWidget(wrap(session));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
 
     final searchField = find.byKey(const Key('catalog-search'));
     await tester.enterText(searchField, 'محمد');
     await tester.pump(const Duration(milliseconds: 400));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
 
     final field = tester.widget<TextField>(searchField);
     expect(field.onTapAlwaysCalled, isTrue,
@@ -204,7 +205,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final session = (await tester.runAsync(sessionWithNearLimit))!;
     await tester.pumpWidget(wrap(session));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
 
     final searchField = find.byKey(const Key('catalog-search'));
     await tester.enterText(searchField, 'أحمد');

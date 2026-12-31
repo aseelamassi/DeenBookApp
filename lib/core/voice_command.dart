@@ -155,7 +155,9 @@ String _supplierUnit(String token,bool weight,String fallback) {
   if(['طرد','طردين'].contains(token))return 'طرد';
   if(['علبه','علبتين','علب'].contains(token))return 'علبة';
   if(['كيس','كيسين','اكياس'].contains(token))return 'كيس';
-  return token.isEmpty?fallback:'قطعة';
+  if(['زجاجه','زجاجتين'].contains(token))return 'زجاجة';
+  if(['عبوه','عبوتين'].contains(token))return 'عبوة';
+  return token.isEmpty && fallback.trim().isNotEmpty ? fallback.trim() : 'قطعة';
 }
 
 

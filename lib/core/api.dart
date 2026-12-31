@@ -5,6 +5,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import 'storage.dart';
+import 'party_search.dart';
+import 'sync_plan.dart';
+import 'financial.dart';
 import 'offline.dart';
 import 'offline_catalog.dart';
 import 'offline_projection.dart';
@@ -15,11 +18,19 @@ typedef Json = Map<String, dynamic>;
 const defaultApiBaseUrl = 'https://api-deenbook.runasp.net';
 
 class ApiFailure implements Exception {
-  ApiFailure(this.message, {this.status, this.serverUnavailable = false});
+  ApiFailure(this.message, {this.status, this.serverUnavailable = false, this.completed = 0});
+  final int completed;
+  bool get rejected => const [400, 404, 409, 413, 415, 422].contains(status);
+  // Only a record-specific failure can be bypassed safely. A device-wide
+  // network failure, rate limit or invalid session stops this attempt.
+  bool get recordFailure => rejected || status == 500 ||
+      (status == null && !serverUnavailable);
   final String message;
   final int? status;
   final bool serverUnavailable;
-  bool get uncertain => status == null || status! >= 500 || status == 409;
+  // Only a definitive validation rejection may unlock a new request.
+  // In particular, a 429 leaves the original operation in the durable queue.
+  bool get uncertain => !rejected || status == 409;
   @override
   String toString() => message;
   factory ApiFailure.from(DioException e) {
@@ -142,7 +153,12 @@ class Api {
           );
   final Storage storage;
   final Dio dio;
-  late final OfflineVault offlineVault = OfflineVault(storage);
+  late OfflineVault offlineVault = OfflineVault(storage);
+  void _bindReader(String? user) {
+    if (offlineVault.reader != (user ?? '')) {
+      offlineVault = OfflineVault(storage, reader: user ?? '');
+    }
+  }
   late final OfflineCatalog offlineCatalog = OfflineCatalog(storage);
   int _catalogCacheVersion = 0;
   String? _shopId;
@@ -206,6 +222,15 @@ class Api {
   int _workerCacheVersion = 0;
   bool _offlineMode = false;
   bool get isOffline => _offlineMode;
+  bool get needsLogin => _shopId != null && _refreshExpiry != null &&
+      !_refreshExpiry!.isAfter(_effectiveNow());
+  static const loginRequired = 'انتهت جلسة الخادم. سجّل الدخول مجددًا بنفس الحساب لمزامنة الحركات المحفوظة.';
+
+  void observeSessionDeadline() {
+    if (!needsLogin) return;
+    _access = null;
+    _setOffline(true);
+  }
   VoidCallback? onConnectionChanged;
   String get savedShopId => _shopId ?? '';
   // A locally remembered session can read saved snapshots and queue financial
@@ -230,6 +255,7 @@ class Api {
         throw ApiFailure('تغيّرت هوية الحساب. سجّل الدخول مجدداً.');
       }
       _verifiedUserId = nextUser;
+      _bindReader(nextUser);
       _verifiedAt = DateTime.now().toUtc();
       _clockUntrusted = false;
       _maxObservedAt = null;
@@ -247,6 +273,7 @@ class Api {
         }),
       );
       await offlineVault.saveSnapshot(id, '/api/subscription', null, data);
+      if (nextUser != null) await offlineVault.cache.prune(legacy: true);
       await observeOfflineClock();
       if (data['active'] == true && data['suspended'] != true) {
         await SyncReminders.schedule(_verifiedAt!, days: offlineGraceDays, expiresAt: OfflineGrace(_verifiedAt, _effectiveNow(), days: offlineGraceDays, paidUntil: DateTime.tryParse('${lastVerifiedStatus?['paidUntil'] ?? ''}')).expiresAt);
@@ -300,6 +327,7 @@ class Api {
       await observeOfflineClock();
       final userId = identity['userId'] ?? status['userId'];
       _verifiedUserId = userId is String && userId.isNotEmpty && status['userId'] == userId ? userId : null;
+      _bindReader(_verifiedUserId);
       final ownerId = identity['ownerId'];
       _verifiedOwnerId = ownerId is String && ownerId.isNotEmpty &&
           status['isOwner'] == true && status['userId'] == ownerId
@@ -406,7 +434,12 @@ class Api {
         }
       }
       if (expected == null) throw ApiFailure('حمّل بيانات السجل أولاً.');
-      if ((await pendingCatalog()).any((r)=>r['entityId']==id && r['lastError']!=null)) throw ApiFailure('راجع التعديل المرفوض في مركز المزامنة أولاً.');
+      final rejected = (await pendingCatalog()).where((r) =>
+          r['entityId'] == id && r['lastError'] != null);
+      if (rejected.isNotEmpty && (method != 'PUT' ||
+          !['POST','PUT'].contains(rejected.first['method']))) {
+        throw ApiFailure('راجع التعديل المرفوض في مركز المزامنة أولاً.');
+      }
       // Send only editable fields; defaults are explicit for older cached rows.
       expected = path.startsWith('/api/products') ? {
         for (final f in ['name','unit','category','salePrice','purchasePrice','pricingMode']) f:expected![f],
@@ -421,6 +454,18 @@ class Api {
     if (generation != _generation) throw ApiFailure('تغيّرت جلسة الدخول.');
     if (path == '/api/workers' || path.startsWith('/api/transactions/')) return {'queued':true, 'id':record['entityId']};
     return {...OfflineCatalog.project(record,expected), 'queued':true};
+  }
+
+  Future<void> retryRejected(String operationId, {required bool catalog}) async {
+    final actor = _verifiedUserId, shop = _shopId;
+    if (_synchronizing != null) throw ApiFailure('انتظر انتهاء المزامنة.');
+    if (actor == null || shop == null) throw ApiFailure('تحقق من الحساب أولاً.');
+    _requireOfflineAccess();
+    if (catalog) {
+      await offlineCatalog.retry(shop,actor,operationId);
+    } else {
+      await offlineVault.retryRejected(shop,actor,operationId);
+    }
   }
 
   Future<void> discardRejectedCatalog(String operationId) async {
@@ -496,14 +541,13 @@ class Api {
     final suppliers = await offlineVault.indexedItems(shop,'/api/suppliers');
     final parties = {for(final p in [...customers,...suppliers]) '${p['id']}':p};
     final supplierIds = suppliers.map((p)=>'${p['id']}').toSet();
-    final rows = (await offlineVault.indexedItems(shop,'/api/transactions')).where((e)=>e['voidedAt']==null && OfflineProjection.isInsideDate(e,query)).toList();
-    int cents(dynamic n) => ((n as num? ?? 0)*100).round();
-    int payment(Json e) => e['pendingConfirmation']==true ? 0 : cents(e['kind']=='Payment'?e['amount']:e['paidNow']);
+    final rows = (await offlineVault.indexedItems(shop,'/api/transactions')).where((e)=>isConfirmedEntry(e) && OfflineProjection.isInsideDate(e,query)).toList();
+    int payment(Json e) => amountCents(e['kind']=='Payment'?e['amount']:e['paidNow']);
     bool supplier(Json e) => supplierIds.contains('${e['partyId']}');
     final known = rows.where((e)=>parties.containsKey('${e['partyId']}')).toList();
     final cash = known.where((e)=>e['method']=='Cash' && payment(e)>0).toList();
     int sum(Iterable<Json> r) => r.fold<int>(0,(a,e)=>a+payment(e));
-    double outstanding(List<Json> r) => r.fold<int>(0,(a,e)=>a+(cents(e['balance'])>0?cents(e['balance']):0))/100;
+    double outstanding(List<Json> r) => r.fold<int>(0,(a,e)=>a+(amountCents(e['balance'])>0?amountCents(e['balance']):0))/100;
     final received = sum(known.where((e)=>!supplier(e))), paid = sum(known.where(supplier));
     final cashIn = sum(cash.where((e)=>!supplier(e))), cashOut = sum(cash.where(supplier));
     if(path.endsWith('/summary')) return {'receivables':outstanding(customers),'payables':outstanding(suppliers),'received':received/100,'paid':paid/100,'offlinePartial':true};
@@ -585,7 +629,12 @@ class Api {
       }
       return raw;
     }
-    final entries = OfflineProjection.pendingEntries(outbox);
+    final pending = OfflineProjection.pendingEntries(outbox);
+    // Reconcile by party and operation ID only. Do not discard the durable
+    // request: it still needs a matching acknowledgement on synchronization.
+    final entries = pending.isEmpty ? pending : OfflineProjection.unmatched(
+      pending, await offlineVault.indexedItems(savedShopId, '/api/transactions'),
+    );
     final base = Map<String, dynamic>.from(raw);
     final kinds = await offlineVault.partyKinds(_shopId!);
     for (final row in catalog) {
@@ -605,14 +654,11 @@ class Api {
       var adjusted = source.map((p) {
         final id = '${p['id']}';
         if (kinds[id] != kind) return p;
-        return {...p, 'balance': (p['balance'] as num? ?? 0) +
-            OfflineProjection.partyDelta(id, entries)};
+        return OfflineProjection.party(p, entries);
       }).toList();
       if (locallyIndexed.isNotEmpty || localCatalog) {
-        final term = '${query?['search'] ?? ''}'.toLowerCase().trim();
-        adjusted = adjusted.where((p) => term.isEmpty ||
-            ['name', 'nickname', 'phone', 'alternatePhone'].any((f) =>
-                '${p[f] ?? ''}'.toLowerCase().contains(term))).toList();
+        final term = PartySearch('${query?['search'] ?? ''}');
+        adjusted = adjusted.where(term.matches).toList();
         final filter = '${query?['filter'] ?? ''}';
         if (filter == 'debt' || filter == 'owing') adjusted = adjusted.where((p) => (p['balance'] as num? ?? 0) > 0).toList();
         if (filter == 'credit') adjusted = adjusted.where((p) => (p['balance'] as num? ?? 0) < 0).toList();
@@ -620,7 +666,7 @@ class Api {
         if (query?['category'] != null) {
           adjusted = adjusted.where((p) => '${p['category'] ?? ''}' == '${query!['category']}').toList();
         }
-        if (filter == 'creditLimit') adjusted = adjusted.where((p) => (p['creditLimit'] as num? ?? 0) > 0 && (p['balance'] as num? ?? 0) >= (p['creditLimit'] as num)*.8).toList();
+        if (filter == 'creditLimit') adjusted = adjusted.where(nearCreditLimit).toList();
         if (filter == 'scheduled') adjusted = adjusted.where((p) => '${p[kind == 'Customer' ? 'paymentSchedule' : 'deliveryDays'] ?? ''}'.isNotEmpty).toList();
         if (filter == 'today' && kind == 'Supplier') {
           const ar = ['الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت','الأحد'];
@@ -645,44 +691,38 @@ class Api {
     }
     if (path.startsWith('/api/parties/') && path.endsWith('/statement')) {
       final id = path.split('/')[3];
-      final projected = OfflineProjection.statement(base, id, entries, query);
-      if (base['offlinePartial'] == true && base['closingBalance'] == null) projected['closingBalance'] = null;
-      if (base['party'] is Map) {
-        final originalParty = Map<String,dynamic>.from(base['party'] as Map);
-        final party = catalog.any((r)=>r['entityId']==id) ? await _catalogParty(id) ?? originalParty : originalParty;
-        return {
-          ...projected,
-          'party': {...party, 'balance': (party['balance'] as num? ?? 0) +
-              OfflineProjection.partyDelta(id, entries)},
-        };
+      if (base['party'] is Map && catalog.any((r) => r['entityId'] == id)) {
+        base['party'] = await _catalogParty(id) ?? base['party'];
+        if (catalog.any((r) => r['entityId'] == id && r['method'] == 'POST')) {
+          base['unconfirmedParty'] = true;
+        }
       }
-      return projected;
+      return OfflineProjection.statement(base, id, entries, query);
     }
     if (path.startsWith('/api/parties/') && !path.endsWith('/statement')) {
       final id = path.split('/').last;
       final row = catalog.any((r)=>r['entityId']==id) ? await _catalogParty(id) ?? base : base;
-      return {...row, 'balance': (row['balance'] as num? ?? 0) +
-          OfflineProjection.partyDelta(id, entries)};
+      return OfflineProjection.party(row, entries);
     }
     if (path == '/api/customers/overview' || path == '/api/suppliers/overview') {
       final kindPath = path.replaceFirst('/overview', '');
       final parties = await _catalogItems(kindPath);
       if (catalog.any((r)=>r['collection']==kindPath)) {
-        final rows = parties.map((p)=>{...p,'balance':(p['balance'] as num? ?? 0)+OfflineProjection.partyDelta('${p['id']}',entries)}).toList();
+        final rows = parties.map((p) => OfflineProjection.party(p, entries)).toList();
         return {...base,'total':rows.length,'owing':rows.where((p)=>(p['balance'] as num)>0).length,
           'credit':rows.where((p)=>(p['balance'] as num)<0).length,'settled':rows.where((p)=>p['balance']==0).length,
-          'outstanding':rows.where((p)=>(p['balance'] as num)>0).fold<num>(0,(a,p)=>a+(p['balance'] as num)),
+          'outstanding':rows.where((p)=>(p['balance'] as num)>0).fold<int>(0,(a,p)=>a+amountCents(p['balance'])) / 100,
           'scheduled':rows.where((p)=>'${p[kindPath == '/api/customers'?'paymentSchedule':'deliveryDays'] ?? ''}'.isNotEmpty).length,
-          'nearCreditLimit':rows.where((p)=>(p['creditLimit'] as num? ?? 0)>0 && (p['balance'] as num)>=(p['creditLimit'] as num)*.8).length,
+          'nearCreditLimit':rows.where(nearCreditLimit).length,
           'categories':rows.map((p)=>'${p['category'] ?? ''}').where((v)=>v.isNotEmpty).toSet().toList()..sort(), 'offlinePartial':true};
       }
-      var outstandingDifference = 0.0;
+      var outstandingDifference = 0;
       var owingDifference = 0;
       var creditDifference = 0;
       var settledDifference = 0;
       for (final party in parties) {
-        final old = (party['balance'] as num? ?? 0).toDouble();
-        final next = old + OfflineProjection.partyDelta('${party['id']}', entries);
+        final old = amountCents(party['balance']);
+        final next = old + OfflineProjection.partyDeltaCents('${party['id']}', entries);
         outstandingDifference += (next > 0 ? next : 0) - (old > 0 ? old : 0);
         if (old > 0) owingDifference--;
         if (old < 0) creditDifference--;
@@ -693,14 +733,14 @@ class Api {
       }
       return {
         ...base,
-        'outstanding': (base['outstanding'] as num? ?? 0) + outstandingDifference,
+        'outstanding': (amountCents(base['outstanding']) + outstandingDifference) / 100,
         'owing': (base['owing'] as num? ?? 0) + owingDifference,
         'credit': (base['credit'] as num? ?? 0) + creditDifference,
         'settled': (base['settled'] as num? ?? 0) + settledDifference,
       };
     }
     if (path == '/api/dashboard') {
-      num receivables = 0, payables = 0;
+      int receivables = 0, payables = 0;
       final seenIds = <String>{};
       final debtors = <Json>[];
       for (final collection in ['/api/customers', '/api/suppliers']) {
@@ -726,13 +766,13 @@ class Api {
         for (final party in projected) {
           final id = '${party['id']}';
           seenIds.add(id);
-          final before = accounts[id]?['balance'] as num? ?? 0;
-          final after = (party['balance'] as num? ?? 0) +
-              OfflineProjection.partyDelta(id, entries);
+          final before = amountCents(accounts[id]?['balance']);
+          final after = amountCents(party['balance']) +
+              OfflineProjection.partyDeltaCents(id, entries);
           final change = (after > 0 ? after : 0) - (before > 0 ? before : 0);
           if (isCustomer) {
             receivables += change;
-            if (after != 0) debtors.add({...party, 'balance': after});
+            if (after != 0) debtors.add(OfflineProjection.party(party, entries));
           } else {
             payables += change;
           }
@@ -741,8 +781,8 @@ class Api {
       for (final e in entries.where((e) => !seenIds.contains('${e['partyId']}'))) {
         final kind = kinds['${e['partyId']}'] ??
           (e['kind'] == 'Purchase' ? 'Supplier' : e['kind'] == 'Debt' ? 'Customer' : '');
-        if (kind == 'Customer') receivables += (e['delta'] as num? ?? 0);
-        if (kind == 'Supplier') payables += (e['delta'] as num? ?? 0);
+        if (kind == 'Customer') receivables += entryDeltaCents(e);
+        if (kind == 'Supplier') payables += entryDeltaCents(e);
       }
       debtors.sort(
         (a, b) => (b['balance'] as num).abs().compareTo((a['balance'] as num).abs()),
@@ -752,8 +792,8 @@ class Api {
         ...base,
         'summary': {
           ...summary,
-          'receivables': ((summary['receivables'] as num? ?? 0) + receivables).clamp(0, double.infinity),
-          'payables': ((summary['payables'] as num? ?? 0) + payables).clamp(0, double.infinity),
+          'receivables': (amountCents(summary['receivables']) + receivables).clamp(0, double.infinity) / 100,
+          'payables': (amountCents(summary['payables']) + payables).clamp(0, double.infinity) / 100,
         },
         'topDebtors': debtors.take(5).toList(),
         'localPendingCount': entries.length,
@@ -816,6 +856,8 @@ class Api {
     final owner = _verifiedOwnerId;
     final generation = _generation;
     if (shop == null) return 0;
+    observeSessionDeadline();
+    if (needsLogin) throw ApiFailure(loginRequired, status:401);
     if (_access == null) await refresh();
     if (_access == null || generation != _generation || _shopId != shop) {
       throw ApiFailure('الاتصال بالخادم غير متاح للمزامنة.');
@@ -860,9 +902,8 @@ class Api {
           await offlineVault.confirmWorkerRename(shop, owner, id, name);
           completed++;
         } on ApiFailure catch (e) {
-          if (generation != _generation || e.status == null || e.status! >= 500 || e.status == 429) rethrow;
+          if (generation != _generation || !e.rejected) rethrow;
           await offlineVault.recordWorkerRenameError(shop, owner, id, name, e.message);
-          if (e.status == 401 || e.status == 403) rethrow;
           syncFailure = e;
         }
       }
@@ -872,16 +913,27 @@ class Api {
     }
     final actor = _verifiedUserId;
     final catalog = await offlineCatalog.pending(shop,actor);
-    final ordered = <Json>[...entries.where((e)=>e['userId']==actor && actor!=null), ...catalog];
-    ordered.sort((a,b)=>'${a['savedAt']}'.compareTo('${b['savedAt']}'));
+    final own = entries.where((e) => actor != null && e['userId'] == actor).toList();
+    final ordered = SyncPlan.order(own,catalog);
+    final waiting = <Json>[];
     for (final entry in ordered) {
-      if (generation != _generation || _shopId != shop || actor != _verifiedUserId) throw ApiFailure('تغيّرت جلسة الدخول.');
-      final body = Map<String,dynamic>.from(entry['body'] as Map);
+      if (generation != _generation || _shopId != shop || actor == null ||
+          actor != _verifiedUserId) {
+        throw ApiFailure('تغيّرت جلسة الدخول.');
+      }
+      final body = Json.from(entry['body'] as Map);
+      if (SyncPlan.dependency(entry,waiting) != null) {
+        if (entry['kind'] == 'CatalogMutation') waiting.add(entry);
+        continue;
+      }
       if (entry['kind'] == 'CatalogMutation') {
         final id = '${entry['operationId']}';
         if (entry['lastError'] != null) {
-          throw ApiFailure('${entry['lastError']}');
+          waiting.add(entry);
+          syncFailure ??= ApiFailure('${entry['lastError']}');
+          continue;
         }
+        var received = false;
         try {
           final isSettings = entry['collection']=='/api/settings';
           final response = await request('${entry['method']}', isSettings ? '/api/settings/offline' : '${entry['path']}',
@@ -891,6 +943,7 @@ class Api {
           if (entry['method']!='DELETE' && (response is! Map || (isSettings ? response['collectionAccounts'] is! List : '${response['id']}'!='${entry['entityId']}'))) {
             throw ApiFailure('رد المزامنة غير مطابق للسجل؛ العملية محفوظة.');
           }
+          received = true;
           _catalogCacheVersion++;
           if (entry['collection']=='/api/workers') {
             _workerCacheVersion++;
@@ -902,40 +955,44 @@ class Api {
             // Refresh affected authoritative balance before acknowledging.
             final party = await request('GET','/api/parties/${response['partyId']}',forceOnline:true);
             if (generation != _generation || _shopId != shop) throw ApiFailure('تغيّرت جلسة الدخول.');
-            if (party is! Map) throw ApiFailure('لم يتم تحديث الرصيد بعد.');
+            if (party is! Map || party['id'] != response['partyId'] || party['balance'] is! num) throw ApiFailure('لم يتم تحديث الرصيد بعد.');
             await offlineVault.confirmCatalog(shop,party['kind']=='Supplier'?'/api/suppliers':'/api/customers','${party['id']}',party);
           } else if (isSettings) {
             await offlineVault.saveSnapshot(shop,'/api/settings',null,response);
           } else {
             await offlineVault.confirmCatalog(shop,'${entry['collection']}','${entry['entityId']}',response,deleted:entry['method']=='DELETE');
           }
-          await offlineCatalog.acknowledge(shop,actor!,id);
+          await offlineCatalog.acknowledge(shop,actor,id);
           completed++;
         } on ApiFailure catch(e) {
-          if ([400,404,409,422].contains(e.status)) await offlineCatalog.error(shop,actor!,id,e.message);
-          rethrow;
+          if (generation != _generation || !e.recordFailure) rethrow;
+          // An error reading the updated balance does not reject a committed
+          // mutation. Leave the receipt ID in place for a safe retry.
+          if (!received && e.rejected) await offlineCatalog.error(shop,actor,id,e.message);
+          waiting.add(entry);
+          syncFailure ??= e;
         }
       } else {
         if (entry['blocked'] == true) {
-          syncFailure ??= ApiFailure(
-            entry['lastError'] as String? ?? 'توجد حركة مالية مرفوضة تحتاج إلى مراجعة.',
-          );
-          if (catalog.isNotEmpty) throw syncFailure;
+          if (!SyncPlan.hasReplacement(entry,own)) {
+            syncFailure ??= ApiFailure(entry['lastError'] as String? ??
+              'توجد حركة مالية مرفوضة تحتاج إلى مراجعة.');
+          }
           continue;
         }
         try {
           await request('POST','/api/transactions',body:body,forceOnline:true);
           completed++;
         } on ApiFailure catch(e) {
-          if ([400,404,409,422].contains(e.status) && catalog.isEmpty) {
-            syncFailure ??= e;
-            continue;
-          }
-          rethrow;
+          if (generation != _generation || !e.recordFailure) rethrow;
+          syncFailure ??= e;
         }
       }
     }
-    if (syncFailure != null) throw syncFailure;
+    if (syncFailure != null) {
+      throw ApiFailure(syncFailure.message, status:syncFailure.status,
+          serverUnavailable:syncFailure.serverUnavailable, completed:completed);
+    }
     return completed;
   }
 
@@ -1033,6 +1090,33 @@ class Api {
     }
   }
 
+  // Verify a replacement login before changing the local session. A different
+  // worker in the same shop must never inherit the previous user's outbox.
+  Future<void> resumeLogin(String phone, String password) async {
+    final shop = _shopId, user = _verifiedUserId, generation = _generation;
+    if (user == null || shop == null || !needsLogin) {
+      throw ApiFailure('أعد فتح شاشة الدخول للتحقق من الحساب.');
+    }
+    try {
+      final login = await dio.post('/api/auth/login',
+          data:{'phoneNumber':phone,'password':password});
+      final pair = _responseObject(login.data);
+      final access = pair['accessToken'];
+      if (access is! String || access.isEmpty) throw ApiFailure('استجابة الدخول غير صالحة.');
+      final data = await dio.get('/api/subscription',
+          options:Options(headers:{'Authorization':'Bearer $access'}));
+      final status = _responseObject(data.data);
+      if (generation != _generation || status['id'] != shop || status['userId'] != user) {
+        throw ApiFailure('استخدم حساب المستخدم والمحل اللذين سجّلا الحركات المحفوظة.');
+      }
+      await _accept(pair, ++_generation);
+      await _rememberLiveStatus(status);
+      _setOffline(false);
+    } on DioException catch(e) {
+      throw ApiFailure.from(e);
+    }
+  }
+
   Future<void> restore() async {
     try {
       final raw = await storage.read('session');
@@ -1043,12 +1127,16 @@ class Api {
       // Load the verified metadata first, even when the refresh succeeds but
       // the following subscription request loses connectivity.
       final restored = await _restoreOfflineIdentity();
-      if (!(_refreshExpiry?.isAfter(DateTime.now()) ?? false) && restored) return;
+      if (restored && needsLogin) {
+        observeSessionDeadline();
+        return;
+      }
       try {
         await refresh();
       } on ApiFailure catch (e) {
-        if (e.status == null && restored) return;
-        if (e.status == 401) await clear();
+        // An explicit rejection has already invalidated the session in
+        // _rotate. A network error leaves the verified offline identity intact.
+        if (restored && e.status != 401) _setOffline(true);
       }
     } catch (_) {
       // Corrupted local login cannot be trusted for offline access.
@@ -1064,8 +1152,10 @@ class Api {
         !(_refreshExpiry?.isAfter(DateTime.now()) ?? false)) {
       // Do not discard the remembered identity or pending transactions when
       // disconnected; online reauthentication is still required to sync.
-      if (_shopId != null && await _restoreOfflineIdentity()) {
-        throw ApiFailure('انتهت جلسة الخادم؛ الحركات المحلية محفوظة حتى إعادة تسجيل الدخول.');
+      if (_shopId != null && _verifiedAt != null) {
+        _access = null;
+        _setOffline(true);
+        throw ApiFailure(loginRequired, status:401);
       }
       await clear();
       throw ApiFailure('انتهت الجلسة.', status: 401);
@@ -1076,21 +1166,73 @@ class Api {
         data: {'refreshToken': _refresh},
       );
       await _accept(_responseObject(result.data), generation);
-      _setOffline(false);
+      if (generation == _generation) _setOffline(false);
     } on DioException catch (e) {
       if (e.response?.statusCode == 401 || e.response?.statusCode == 403) {
         if (generation == _generation) await clear();
         throw ApiFailure('انتهت جلسة الدخول. سجّل الدخول مجدداً.', status: 401);
       }
       final failure = ApiFailure.from(e);
-      if (failure.serverUnavailable) {
+      if (failure.serverUnavailable || failure.status == 408 || failure.status == 429) {
         // Do not discard an authenticated device's local data on a network loss.
         // A lost refresh response may rotate the server token; a later 401 then
         // requires reauthentication, rather than unsafe token replay loops.
-        if (generation == _generation) _setOffline(true);
+        if (generation == _generation) {
+          if (_verifiedAt != null) _access = null;
+          _setOffline(true);
+        }
+        throw ApiFailure(failure.message, status:failure.status, serverUnavailable:true);
       }
       throw failure;
     }
+  }
+
+  final _balanceChecks = <(int, String), Future<Json>>{};
+
+  // A card/overview has no operation IDs. After a lost reply, obtain proof
+  // from the statement before projecting local amounts onto a fresh balance.
+  // Full statement reads already provide this proof. Offline reads still
+  // project against the last known snapshot, without starting network I/O.
+  Future<Json?> _checkLostReplies(String path, int generation) async {
+    final card = path.startsWith('/api/parties/') && !path.endsWith('/statement');
+    if (!card && !const {
+      '/api/customers', '/api/suppliers', '/api/dashboard',
+      '/api/customers/overview', '/api/suppliers/overview',
+    }.contains(path)) return null;
+
+    final records = (await currentOutbox()).where((r) =>
+        r['needsBalanceCheck'] == true && r['blocked'] != true &&
+        (!card || r['body']['partyId'] == path.split('/').last)).toList();
+    if (records.isEmpty) return null;
+    final missing = OfflineProjection.unmatched(
+      OfflineProjection.pendingEntries(records),
+      await offlineVault.indexedItems(savedShopId, '/api/transactions'),
+    );
+    for (final id in missing.map((e) => e['partyId']).whereType<String>().toSet()) {
+      if (generation != _generation) throw ApiFailure('تغيّرت جلسة الدخول.');
+      final key = (generation, id);
+      final statement = await (_balanceChecks[key] ??=
+          request('GET', '/api/parties/$id/statement', forceOnline:true)
+              .then(_responseObject)
+              .whenComplete(() { _balanceChecks.remove(key); }));
+      if (generation != _generation) throw ApiFailure('تغيّرت جلسة الدخول.');
+      if (statement['party'] is! Map || statement['party']['id'] != id ||
+          statement['entries'] is! List) {
+        throw ApiFailure('تعذّرت مطابقة الحركات مع كشف الحساب.');
+      }
+      if (card) return Json.from(statement['party'] as Map);
+    }
+    return null;
+  }
+
+  // Request the server's JSON as UTF-8 bytes for the share sheet. Do not
+  // decode the whole ledger into Dart objects or pretty-print it a second time.
+  Future<Uint8List> downloadArchive() async {
+    final data = await request('GET', '/api/backup/export', forceOnline: true);
+    if (data is! Uint8List || data.isEmpty) {
+      throw ApiFailure('ملف الأرشيف فارغ أو غير صالح. أعد المحاولة.');
+    }
+    return data;
   }
 
   Future<dynamic> request(
@@ -1100,12 +1242,16 @@ class Api {
     Object? body,
     bool forceOnline = false,
     Map<String,String>? extraHeaders,
+    String? replacesOperationId,
   }) async {
+    observeSessionDeadline();
+    if (needsLogin && forceOnline) throw ApiFailure(loginRequired, status:401);
     final generation = _generation;
     final original = _access;
     final workerCacheVersion = _workerCacheVersion;
     final catalogCacheVersion = _catalogCacheVersion;
     final readable = method == 'GET';
+    final archiveBytes = readable && forceOnline && path == '/api/backup/export';
     final subscription = readable && path == '/api/subscription';
     if (!subscription) _requireOfflineAccess();
     if (readable && path == '/api/workers' && _offlineMode && _verifiedOwnerId == null) {
@@ -1122,6 +1268,7 @@ class Api {
         body is Map<String, dynamic> &&
         body['operationId'] is String &&
         _shopId != null;
+    final transactionUser = _verifiedUserId;
     final transactionBody = queuedTransaction
         ? Map<String, dynamic>.from(body as Map)
         : null;
@@ -1129,10 +1276,14 @@ class Api {
       // Durable write first. Sending and crash recovery reuse the same ID.
       final userId = _verifiedUserId;
       if (userId == null) throw ApiFailure('اتصل بالخادم للتحقق من هوية مسجّل الحركة.');
-      await offlineVault.addTransaction(_shopId!, transactionBody!, userId: userId);
+      await offlineVault.addTransaction(_shopId!, transactionBody!,
+          userId:userId, replacesOperationId:replacesOperationId);
       if (generation != _generation) throw ApiFailure('تغيّرت جلسة الدخول.');
-      if (!forceOnline && (_offlineMode || (await pendingCatalog()).isNotEmpty)) {
-        return {'queued': true, 'operationId': transactionBody!['operationId']};
+      if (!forceOnline) {
+        final depends = _offlineMode || (await pendingCatalog())
+            .any((r) => SyncPlan.references(transactionBody, r));
+        if (generation != _generation) throw ApiFailure('تغيّرت جلسة الدخول.');
+        if (depends) return {'queued':true, 'operationId':transactionBody['operationId']};
       }
     }
 
@@ -1197,7 +1348,8 @@ class Api {
         if (party != null) {
           if (!path.endsWith('/statement')) return _withLocalMovements(path,query,party);
           return _withLocalMovements(path,query,{'party':party,'entries':<dynamic>[],
-            'openingBalance':party['openingBalance'],'closingBalance':party['balance'],'offlinePartial':true});
+            'openingBalance':party['openingBalance'],'closingBalance':party['balance'],
+            'unconfirmedParty':true,'offlinePartial':true});
         }
       }
     }
@@ -1221,12 +1373,22 @@ class Api {
         localOnly: true,
       );
     }
+    if (readable && !forceOnline && _shopId != null) {
+      try {
+        final checked = await _checkLostReplies(path, generation);
+        if (generation != _generation) throw ApiFailure('تغيّرت جلسة الدخول.');
+        if (checked != null) return checked;
+      } on ApiFailure catch (e) {
+        return snapshotOrThrow(e);
+      }
+    }
     Future<Response<dynamic>> send() => dio.request(
       path,
       data: body,
       queryParameters: query,
       options: Options(
         method: method,
+        responseType: archiveBytes ? ResponseType.bytes : null,
         headers: {'Authorization': 'Bearer $_access', ...?extraHeaders},
       ),
     );
@@ -1240,6 +1402,11 @@ class Api {
             generation != _generation) {
           rethrow;
         }
+        if (_access == null && _offlineMode) {
+          // Another simultaneous request already observed a lost refresh.
+          // Do not immediately replay a possibly consumed token.
+          throw ApiFailure('تعذّر تجديد الجلسة مؤقتًا.', serverUnavailable:true);
+        }
         if (_access == original) await refresh();
         if (generation != _generation || _access == null) {
           throw ApiFailure('انتهت الجلسة.', status: 401);
@@ -1249,6 +1416,22 @@ class Api {
       if (generation != _generation) throw ApiFailure('تغيّرت جلسة الدخول.');
       if (subscription) await _rememberLiveStatus(_responseObject(result.data));
       _setOffline(false);
+      if (archiveBytes) {
+        if (result.statusCode != 200 ||
+            result.headers.value(Headers.contentTypeHeader)?.split(';').first.trim().toLowerCase() != 'application/json') {
+          throw ApiFailure('تعذّر تنزيل ملف الأرشيف من الخادم.');
+        }
+        return result.data;
+      }
+      // Both acknowledgement paths fetch this card solely for confirmCatalog.
+      // Never feed a UI projection or an older cache entry back into storage.
+      if (readable && forceOnline && path.startsWith('/api/parties/') &&
+          !path.endsWith('/statement')) {
+        if (catalogCacheVersion != _catalogCacheVersion) {
+          throw ApiFailure('تغيّرت بيانات الحساب أثناء التحديث. أعد المزامنة.');
+        }
+        return result.data;
+      }
       if (readable && _shopId != null) {
         if (path == '/api/workers') {
           // A GET started before a successful DELETE must not overwrite its
@@ -1272,13 +1455,20 @@ class Api {
           await offlineVault.indexResponse(_shopId!, path, query, result.data);
           if (path.startsWith('/api/parties/') && result.data is Map) {
             final responseMap = result.data as Map;
-            if (path.endsWith('/statement') && responseMap['entries'] is List) {
+            if (path.endsWith('/statement') && responseMap['entries'] is List &&
+                responseMap['party'] is Map && responseMap['party']['id'] == path.split('/')[3]) {
               await offlineVault.indexResponse(_shopId!,'/api/transactions',null,{'items':responseMap['entries']});
             }
             final row = path.endsWith('/statement') ? responseMap['party'] : responseMap;
-            if (row is Map) {
-            final collection = row['kind']=='Supplier' ? '/api/suppliers' : '/api/customers';
-            await offlineVault.indexResponse(_shopId!,collection,null,{'items':[row]});
+            // The API maps statement.party.balance to the closing balance at
+            // 'to'. Historical balances must not overwrite the current card.
+            if (row is Map && row['id'] == path.split('/')[3] &&
+                (!path.endsWith('/statement') || query?['to'] == null)) {
+              final collection = row['kind']=='Supplier' ? '/api/suppliers' : '/api/customers';
+              await offlineVault.indexResponse(_shopId!,collection,null,{'items':[row]});
+              if (path.endsWith('/statement')) {
+                await offlineVault.saveSnapshot(_shopId!, '/api/parties/${row['id']}', null, row);
+              }
             }
           }
         }
@@ -1288,32 +1478,39 @@ class Api {
         final operationId = transactionBody!['operationId'];
         final partyId = transactionBody['partyId'];
         final queued = {'queued': true, 'operationId': operationId};
+        final shop = _shopId!;
         if (saved is! Map ||
             saved['operationId'] != operationId ||
             saved['partyId'] != partyId ||
             '${saved['id'] ?? ''}'.isEmpty) {
+          await offlineVault.requireBalanceCheck(shop, '$operationId');
           if (!forceOnline) return queued;
           throw ApiFailure('رد حفظ الحركة غير مطابق. ستبقى العملية في قائمة المزامنة.');
         }
-        final shop = _shopId!;
         dynamic card;
         try { card = await request('GET','/api/parties/$partyId',forceOnline:true); }
         on ApiFailure catch (e) {
           if (generation != _generation) throw ApiFailure('تغيّرت جلسة الدخول.');
+          await offlineVault.requireBalanceCheck(shop, '$operationId');
           if (!forceOnline) return queued;
           throw ApiFailure('تعذّر تحديث رصيد الحساب بعد استلام الحركة. ${e.message}');
         }
         if (generation != _generation || _shopId != shop) throw ApiFailure('تغيّرت جلسة الدخول.');
-        if (card is! Map || card['id'] != partyId) {
+        if (card is! Map || card['id'] != partyId || card['balance'] is! num) {
+          await offlineVault.requireBalanceCheck(shop, '$operationId');
           if (!forceOnline) return queued;
           throw ApiFailure('رد تحديث رصيد الحساب غير مطابق. ستبقى الحركة محفوظة للمزامنة.');
         }
+        _catalogCacheVersion++;
         await offlineVault.confirmCatalog(shop,'/api/transactions','${saved['id']}',saved);
         await offlineVault.confirmCatalog(shop,card['kind']=='Supplier'?'/api/suppliers':'/api/customers','${card['id']}',card);
-        await offlineVault.removeTransaction(
-          _shopId!,
-          '$operationId',
-        );
+        await offlineVault.acknowledgeTransaction(shop,transactionUser!, '$operationId');
+        // A background retry may finish after the editor was closed. Only
+        // remove a draft that belongs to this exact confirmed request.
+        if (forceOnline) {
+          final draft = PendingOperation(storage, shop, userId:transactionUser);
+          await draft.clearIfConfirmed('$operationId');
+        }
       }
       return readable ? _withLocalMovements(path, query, result.data) : result.data;
     } on DioException catch (e) {
@@ -1324,11 +1521,15 @@ class Api {
         await clear();
       }
       final failure = ApiFailure.from(e);
+      if (queuedTransaction && generation == _generation && _shopId != null &&
+          (failure.serverUnavailable || failure.status == 408)) {
+        await offlineVault.requireBalanceCheck(_shopId!, '${transactionBody!['operationId']}');
+      }
       // Keep rejected financial operations for explicit review, but stop
       // automatic retries. Never silently lose a locally recorded payment.
-      if (queuedTransaction &&
+      if (queuedTransaction && generation == _generation &&
           _shopId != null &&
-          [400, 404, 409, 422].contains(failure.status)) {
+          failure.rejected) {
         await offlineVault.blockTransaction(
           _shopId!,
           '${transactionBody!['operationId']}',
@@ -1350,11 +1551,29 @@ class Api {
     if (shopId == null || shopId.isEmpty) {
       throw ApiFailure('حساب المحل غير متاح.');
     }
-    final key = 'invoice.photo.$shopId.$id';
-    final saved = await storage.read(key);
+    final user = _verifiedUserId;
+    final generation = _generation;
+    final cache = offlineVault.cache;
+    final key = ReadCache.key(shopId, user ?? '', id, photo:true);
+    void checkSession() {
+      if (generation != _generation || shopId != _shopId || user != _verifiedUserId) {
+        throw ApiFailure('تغيّرت جلسة الدخول.');
+      }
+    }
+    Uint8List? decodeCachedPhoto(String? value) {
+      if (value == null || value.isEmpty) return null;
+      try {
+        return base64Decode(value);
+      } on FormatException {
+        return null;
+      }
+    }
+    final saved = user == null ? null : await cache.read(key);
+    checkSession();
     if (_access == null || _offlineMode) {
-      if (saved != null) return base64Decode(saved);
-      throw ApiFailure('صورة الفاتورة غير متاحة دون إنترنت قبل فتحها مرة واحدة.');
+      final cached = decodeCachedPhoto(saved);
+      if (cached != null) return cached;
+      throw ApiFailure('صورة الفاتورة غير محفوظة على الجهاز. افتحها عند الاتصال بالإنترنت.');
     }
     try {
       Future<Response<List<int>>> fetch() => dio.get<List<int>>(
@@ -1369,18 +1588,24 @@ class Api {
         response = await fetch();
       } on DioException catch (e) {
         if (e.response?.statusCode != 401) rethrow;
+        checkSession();
         await refresh();
+        checkSession();
         if (_access == null) throw ApiFailure('انتهت جلسة الدخول.');
         response = await fetch();
       }
       final bytes = Uint8List.fromList(response.data ?? <int>[]);
       if (bytes.isEmpty) throw ApiFailure('صورة الفاتورة غير متاحة.');
-      await storage.write(key, base64Encode(bytes));
+      checkSession();
+      if (user != null) await cache.put(key, base64Encode(bytes));
+      checkSession();
       return bytes;
     } on DioException catch (e) {
+      checkSession();
       if (saved != null &&
           (e.response?.statusCode == null || e.response!.statusCode! >= 500)) {
-        return base64Decode(saved);
+        final cached = decodeCachedPhoto(saved);
+        if (cached != null) return cached;
       }
       throw ApiFailure.from(e);
     }
@@ -1396,6 +1621,7 @@ class Api {
     }
     if (_access != null) await request('POST', '/api/auth/logout');
     await clear();
+    await offlineVault.cache.prune(all: true);
   }
 
   Future<void> clear() async {

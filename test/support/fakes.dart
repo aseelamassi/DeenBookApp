@@ -161,6 +161,8 @@ Future<Session> fakeSession({
         return response(page([]));
       case '/api/products/categories':
         return response({'items': []});
+      case '/api/reports/purchases':
+        return response({'items': []});
       case '/api/reports/summary':
         return response({
           'receivables': 650,

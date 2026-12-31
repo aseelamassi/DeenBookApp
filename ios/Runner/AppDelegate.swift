@@ -17,6 +17,15 @@ import UserNotifications
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "DeenBookSyncReminders") else { return }
+    let info = FlutterMethodChannel(name: "deenbook/app_info", binaryMessenger: registrar.messenger())
+    info.setMethodCallHandler { call, result in
+      guard call.method == "version" else { result(FlutterMethodNotImplemented); return }
+      let bundle = Bundle.main
+      result([
+        "name": bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+        "build": bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+      ])
+    }
     let channel = FlutterMethodChannel(name: "deenbook/sync_reminders", binaryMessenger: registrar.messenger())
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self = self else { result(nil); return }

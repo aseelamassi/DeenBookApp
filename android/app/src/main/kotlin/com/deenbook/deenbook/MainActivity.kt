@@ -10,6 +10,22 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "deenbook/app_info")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "version") {
+                    result.notImplemented()
+                } else {
+                    try {
+                        @Suppress("DEPRECATION")
+                        val info = packageManager.getPackageInfo(packageName, 0)
+                        @Suppress("DEPRECATION")
+                        val build = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+                        result.success(mapOf("name" to (info.versionName ?: ""), "build" to build.toString()))
+                    } catch (e: PackageManager.NameNotFoundException) {
+                        result.error("version_unavailable", null, null)
+                    }
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "deenbook/sync_reminders")
             .setMethodCallHandler { call, result ->
                 try {

@@ -1,19 +1,23 @@
 import 'dart:convert';
 
 import 'storage.dart';
+import 'party_search.dart';
+import 'financial.dart';
 import 'offline_projection.dart';
 
 /// Encrypted local snapshots and a durable, shop-scoped transaction outbox.
 /// The Storage implementation uses Android/iOS secure storage; this is NOT
 /// a server-authoritative balance or a replacement for online validation.
 class OfflineVault {
-  OfflineVault(this.storage);
+  OfflineVault(this.storage, {this.reader = ''});
+  final String reader;
+  late final cache = ReadCache(storage);
   final Storage storage;
-  Future<void> _serial = Future.value();
+  static final _writes = Expando<Future<void>>();
 
   Future<void> _locked(Future<void> Function() action) {
-    final next = _serial.catchError((_) {}).then((_) => action());
-    _serial = next;
+    final next = (_writes[storage] ?? Future<void>.value()).catchError((_) {}).then((_) => action());
+    _writes[storage] = next;
     return next;
   }
 
@@ -26,6 +30,9 @@ class OfflineVault {
     final encoded = base64Url.encode(
       utf8.encode('$path|${jsonEncode(normalized)}'),
     );
+    if (ReadCache.temporary(path, query)) {
+      return ReadCache.key(shopId, reader, '$path|${jsonEncode(normalized)}');
+    }
     return 'snapshot.$shopId.$encoded';
   }
 
@@ -36,10 +43,14 @@ class OfflineVault {
     dynamic response,
   ) async {
     if (shopId.isEmpty) return;
-    await storage.write(
-      _snapshotKey(shopId, path, query),
-      jsonEncode(response),
-    );
+    // An export is sensitive, large and never needed to reconstruct a page.
+    if (path == '/api/backup/export') return;
+    final key = _snapshotKey(shopId, path, query);
+    if (ReadCache.temporary(path, query)) {
+      await cache.put(key, jsonEncode(response));
+    } else {
+      await storage.write(key, jsonEncode(response));
+    }
   }
 
   Future<dynamic> readSnapshot(
@@ -48,7 +59,9 @@ class OfflineVault {
     Map<String, dynamic>? query,
   ) async {
     if (shopId.isEmpty) return null;
-    final json = await storage.read(_snapshotKey(shopId, path, query));
+    final key = _snapshotKey(shopId, path, query);
+    final json = ReadCache.temporary(path, query)
+        ? await cache.read(key) : await storage.read(key);
     if (json == null) return null;
     return jsonDecode(json);
   }
@@ -135,23 +148,23 @@ class OfflineVault {
     final exact = await readSnapshot(shopId, path, query);
     final changed = _indexed(path) && await catalogChanged(shopId,path);
     final changedLedger = path.endsWith('/statement') && await catalogChanged(shopId,'/api/transactions');
-    if (exact != null && path != '/api/transactions' && !changed && !changedLedger) return exact;
+    final partyList = path == '/api/customers' || path == '/api/suppliers';
+    final searching = partyList && '${query?['search'] ?? ''}'.trim().isNotEmpty;
+    if (!searching && exact != null && path != '/api/transactions' && !changed && !changedLedger) return exact;
     if (_indexed(path)) {
       final records = await indexedItems(shopId, path);
       if (records.isEmpty && !changed) return exact;
       final term = '${query?['search'] ?? ''}'.toLowerCase().trim();
-      var matches = records.where((r) => term.isEmpty ||
+      final partySearch = PartySearch(term);
+      var matches = records.where((r) => partyList ? partySearch.matches(r) : term.isEmpty ||
           ['name', 'nickname', 'phone', 'sku'].any((k) =>
             '${r[k] ?? ''}'.toLowerCase().contains(term))).toList();
       final filter = '${query?['filter'] ?? ''}';
-      if (filter == 'debt' || filter == 'owing') matches = matches.where((r) => (r['balance'] as num? ?? 0) > 0).toList();
-      if (filter == 'credit') matches = matches.where((r) => (r['balance'] as num? ?? 0) < 0).toList();
-      if (filter == 'settled') matches = matches.where((r) => (r['balance'] as num? ?? 0) == 0).toList();
+      if (filter == 'debt' || filter == 'owing') matches = matches.where((r) => amountCents(r['balance']) > 0).toList();
+      if (filter == 'credit') matches = matches.where((r) => amountCents(r['balance']) < 0).toList();
+      if (filter == 'settled') matches = matches.where((r) => amountCents(r['balance']) == 0).toList();
       if (filter == 'creditLimit' && path == '/api/customers') {
-        matches = matches.where((r) {
-          final limit = (r['creditLimit'] as num?) ?? 0;
-          return limit > 0 && (r['balance'] as num? ?? 0) >= limit * .8;
-        }).toList();
+        matches = matches.where(nearCreditLimit).toList();
       }
       if (filter == 'scheduled') matches = matches.where((r) => '${r[path == '/api/suppliers' ? 'deliveryDays' : 'paymentSchedule'] ?? ''}'.isNotEmpty).toList();
       if (filter == 'today' && path == '/api/suppliers') {
@@ -197,7 +210,7 @@ class OfflineVault {
         'offlinePartial': true,
       };
     }
-    if (path.startsWith('/api/parties/') && path.endsWith('/statement') && changedLedger) {
+    if (path.startsWith('/api/parties/') && path.endsWith('/statement') && (changedLedger || exact == null)) {
       final id=path.split('/')[3];
       final party=await findParty(shopId,id);
       if(party!=null) {
@@ -228,12 +241,12 @@ class OfflineVault {
     records.removeWhere((e) => e['workerId'] == id);
     records.add({'kind': 'WorkerRename', 'workerId': id, 'expectedName': existing?['expectedName'] ?? expected,
       'workerName': name, 'savedAt': DateTime.now().toUtc().toIso8601String()});
-    await storage.write(_workerRenamesKey(shopId, ownerId), jsonEncode(records));
+    await writeDurably(storage, _workerRenamesKey(shopId, ownerId), jsonEncode(records));
   });
   Future<void> recordWorkerRenameError(String shopId, String ownerId, String id, String name, String error) => _locked(() async {
     final records = await readWorkerRenames(shopId, ownerId);
     for (final e in records) { if (e['workerId'] == id && e['workerName'] == name) e['lastError'] = error; }
-    await storage.write(_workerRenamesKey(shopId, ownerId), jsonEncode(records));
+    await writeDurably(storage, _workerRenamesKey(shopId, ownerId), jsonEncode(records));
   });
   Future<void> confirmWorkerRename(String shopId, String ownerId, String id, String name, {bool discard = false}) => _locked(() async {
     final records = await readWorkerRenames(shopId, ownerId);
@@ -249,7 +262,7 @@ class OfflineVault {
       if (!discard && e['workerId'] == id && e['workerName'] != name) e['expectedName'] = name;
     }
     records.removeWhere((e) => e['workerId'] == id && (discard || e['workerName'] == name));
-    await storage.write(_workerRenamesKey(shopId, ownerId), jsonEncode(records));
+    await writeDurably(storage, _workerRenamesKey(shopId, ownerId), jsonEncode(records));
   });
 
   String _workerDeletesKey(String shopId, String ownerId) =>
@@ -278,7 +291,7 @@ class OfflineVault {
       'workerName': workerName,
       'savedAt': DateTime.now().toUtc().toIso8601String(),
     });
-    await storage.write(_workerDeletesKey(shopId, ownerId), jsonEncode(records));
+    await writeDurably(storage, _workerDeletesKey(shopId, ownerId), jsonEncode(records));
   });
 
   Future<void> recordWorkerDeleteError(String shopId, String ownerId,
@@ -287,14 +300,14 @@ class OfflineVault {
     for (final record in records) {
       if (record['workerId'] == workerId) record['lastError'] = message;
     }
-    await storage.write(_workerDeletesKey(shopId, ownerId), jsonEncode(records));
+    await writeDurably(storage, _workerDeletesKey(shopId, ownerId), jsonEncode(records));
   });
 
   Future<void> cancelWorkerDelete(String shopId, String ownerId,
       String workerId) => _locked(() async {
     final records = await readWorkerDeletes(shopId, ownerId);
     records.removeWhere((e) => e['workerId'] == workerId);
-    await storage.write(_workerDeletesKey(shopId, ownerId), jsonEncode(records));
+    await writeDurably(storage, _workerDeletesKey(shopId, ownerId), jsonEncode(records));
   });
 
   Future<void> saveWorkerSnapshot(String shopId, dynamic response) =>
@@ -314,7 +327,7 @@ class OfflineVault {
     }
     final records = await readWorkerDeletes(shopId, ownerId);
     records.removeWhere((e) => e['workerId'] == workerId);
-    await storage.write(_workerDeletesKey(shopId, ownerId), jsonEncode(records));
+    await writeDurably(storage, _workerDeletesKey(shopId, ownerId), jsonEncode(records));
   });
 
   String _outboxKey(String shopId) => 'outbox.$shopId';
@@ -328,7 +341,7 @@ class OfflineVault {
         .toList();
   }
 
-  Future<void> addTransaction(String shopId, Map<String, dynamic> body, {String? userId}) =>
+  Future<void> addTransaction(String shopId, Map<String, dynamic> body, {String? userId, String? replacesOperationId}) =>
       _locked(() async {
         if (shopId.isEmpty || '${body['operationId'] ?? ''}'.isEmpty) {
           throw StateError('لا يمكن حفظ حركة دون محل ومعرّف عملية');
@@ -342,13 +355,38 @@ class OfflineVault {
           }
           return;
         }
+        if (replacesOperationId != null) {
+          final previous = records.where((r) =>
+              r['operationId'] == replacesOperationId && r['userId'] == userId &&
+              r['blocked'] == true && r['body']['kind'] == body['kind'] &&
+              r['body']['partyId'] == body['partyId']);
+          if (userId == null || previous.length != 1 ||
+              records.any((r) => r['replacesOperationId'] == replacesOperationId)) {
+            throw StateError('تحقّق من الحركة المرفوضة قبل إعادة حفظها.');
+          }
+        }
         records.add({
           'operationId': id,
+          if (replacesOperationId != null) 'replacesOperationId': replacesOperationId,
           'userId': userId,
           'savedAt': DateTime.now().toUtc().toIso8601String(),
           'body': body,
         });
-        await storage.write(_outboxKey(shopId), jsonEncode(records));
+        await writeDurably(storage, _outboxKey(shopId), jsonEncode(records));
+      });
+
+  /// Remember that a POST may have reached the server, even across restarts.
+  /// This metadata is outside body so a replay sends exactly the same JSON.
+  Future<void> requireBalanceCheck(String shopId, String operationId) =>
+      _locked(() async {
+        final records = await readOutbox(shopId);
+        for (final record in records) {
+          if (record['operationId'] != operationId) continue;
+          if (record['needsBalanceCheck'] == true) return;
+          record['needsBalanceCheck'] = true;
+          await writeDurably(storage, _outboxKey(shopId), jsonEncode(records));
+          return;
+        }
       });
 
   Future<void> blockTransaction(
@@ -363,13 +401,47 @@ class OfflineVault {
         record['lastError'] = error;
       }
     }
-    await storage.write(_outboxKey(shopId), jsonEncode(records));
+    await writeDurably(storage, _outboxKey(shopId), jsonEncode(records));
   });
+
+  /// Clear only the exact linked, rejected predecessors. Even identical
+  /// payments without a link are separate intents. One storage write also
+  /// prevents a crash leaving the rejected copy after the receipt is saved.
+  Future<void> acknowledgeTransaction(String shopId, String userId, String operationId) =>
+      _locked(() async {
+        final records = await readOutbox(shopId);
+        final own = {for(final r in records.where((r)=>r['userId']==userId)) r['operationId']:r};
+        final confirmed = own[operationId];
+        if (confirmed == null) return;
+        final ids = <String>{operationId};
+        var previous = confirmed['replacesOperationId'];
+        while (previous is String && !ids.contains(previous)) {
+          final row = own[previous];
+          if (row == null || row['blocked']!=true ||
+              row['body']['partyId']!=confirmed['body']['partyId'] ||
+              row['body']['kind']!=confirmed['body']['kind']) break;
+          ids.add(previous);
+          previous = row['replacesOperationId'];
+        }
+        records.removeWhere((r)=>r['userId']==userId && ids.contains(r['operationId']));
+        await writeDurably(storage, _outboxKey(shopId), jsonEncode(records));
+      });
+
+  Future<void> retryRejected(String shopId, String userId, String operationId) =>
+      _locked(() async {
+        final records = await readOutbox(shopId);
+        final rows = records.where((r)=>r['operationId']==operationId && r['userId']==userId && r['blocked']==true);
+        if (rows.length!=1 || records.any((r)=>r['replacesOperationId']==operationId)) {
+          throw StateError('الحركة غير متاحة لإعادة المحاولة.');
+        }
+        rows.single..remove('blocked')..remove('lastError');
+        await writeDurably(storage, _outboxKey(shopId), jsonEncode(records));
+      });
 
   Future<void> removeTransaction(String shopId, String operationId) =>
       _locked(() async {
         final records = await readOutbox(shopId);
         records.removeWhere((record) => record['operationId'] == operationId);
-        await storage.write(_outboxKey(shopId), jsonEncode(records));
+        await writeDurably(storage, _outboxKey(shopId), jsonEncode(records));
       });
 }

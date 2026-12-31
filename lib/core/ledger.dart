@@ -1,9 +1,11 @@
 import 'package:uuid/uuid.dart';
 import 'api.dart';
 import 'format.dart';
+import 'financial.dart';
 import 'weight_pricing.dart';
 
-int amountCents(dynamic value) => ((value as num? ?? 0) * 100).round();
+export 'financial.dart';
+
 String decimalMoney(int value) => (value / 100).toStringAsFixed(2);
 String quantityText(int value) =>
     (value / 1000).toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');
@@ -82,7 +84,8 @@ class InvoiceLine {
   factory InvoiceLine.fromJson(Json p) => InvoiceLine(
     // Supplier invoice items intentionally have no retail product ID. Use a
     // unique local editor key when restoring an unlinked invoice draft.
-    id: p['productId'] == null ||
+    id:
+        p['productId'] == null ||
             p['productId'] == '00000000-0000-0000-0000-000000000000'
         ? const Uuid().v4()
         : p['productId'],
@@ -114,10 +117,48 @@ List<Json> runningStatement(Json statement) {
   var balance = amountCents(statement['openingBalance']);
   return (statement['entries'] as List).map((raw) {
     final entry = Map<String, dynamic>.from(raw);
-    if (entry['voidedAt'] == null) balance += amountCents(entry['delta']);
-    return {...entry, 'balanceAfter': balance / 100};
+    balance += entryDeltaCents(entry);
+    return {
+      ...entry,
+      'balanceAfter': statement['openingBalance'] == null
+          ? null
+          : balance / 100,
+    };
   }).toList();
 }
+
+/// Always filter before calculating running balances for PDF and text.
+/// A partial local history cannot establish the full period's closing balance.
+Json confirmedStatement(Json source) {
+  final all = (source['entries'] as List).cast<Map>();
+  final included = all
+      .where(isConfirmedEntry)
+      .map((e) => Json.from(e))
+      .toList();
+  final opening = source['unconfirmedParty'] == true
+      ? null
+      : source['openingBalance'];
+  final total = included.fold<int>(
+    amountCents(opening),
+    (n, e) => n + entryDeltaCents(e),
+  );
+  final partial = source['offlinePartial'] == true || opening == null;
+  return {
+    'party': source['party'],
+    'entries': included,
+    'openingBalance': opening,
+    'closingBalance': opening == null ? null : total / 100,
+    'offlinePartial': partial,
+    'omittedCount': all.length - included.length,
+  };
+}
+
+List<String> statementNotices(Json s) => [
+  if (s['offlinePartial'] == true)
+    'كشف محلي جزئي. الأرصدة المحسوبة تخص البنود المتاحة فقط.',
+  if ((s['omittedCount'] as int? ?? 0) > 0)
+    'يعرض الكشف الحركات المؤكدة فقط. استُبعدت الحركات المعلّقة أو المرفوضة أو الملغاة.',
+];
 
 String entryDescription(Json e) => [
   if (e['pendingConfirmation'] == true) 'بانتظار وصول الحوالة — لم تُحتسب دفعة',
@@ -125,16 +166,16 @@ String entryDescription(Json e) => [
     'اسم المحوِّل: ${e['reference']}',
   if ((e['counterpartyName'] ?? '').toString().isNotEmpty &&
       !((e['kind'] == 'Payment') &&
-        e['method'] != 'Cash' &&
-        e['counterpartyName'] == e['reference']))
+          e['method'] != 'Cash' &&
+          e['counterpartyName'] == e['reference']))
     'المستلم / الدافع: ${e['counterpartyName']}',
   if (amountCents(e['discount']) > 0) 'خصم: ${money(e['discount'])}',
   if ((e['note'] ?? '').toString().isNotEmpty) '${e['note']}',
   for (final p in (e['items'] as List? ?? []))
     p['unit'] == 'كغم'
         ? p['byAmount'] == true
-            ? '${p['name']} (بـ ${money(p['total'])} = ${weightLabel(((p['quantity'] as num) * 1000).round())})'
-            : '${p['name']} (${weightLabel(((p['quantity'] as num) * 1000).round())} = ${money(p['total'])})'
+              ? '${p['name']} (بـ ${money(p['total'])} = ${weightLabel(((p['quantity'] as num) * 1000).round())})'
+              : '${p['name']} (${weightLabel(((p['quantity'] as num) * 1000).round())} = ${money(p['total'])})'
         : '${p['name']} · ${quantityText(((p['quantity'] as num) * 1000).round())} ${p['unit']} · ${money(p['total'])}',
   if ((e['createdByName'] ?? '').toString().isNotEmpty)
     'سجّلها: ${e['createdByName']}',
@@ -144,13 +185,13 @@ String entryDescription(Json e) => [
 Json historyTotals(List<Json> entries, {required bool supplier}) {
   var invoices = 0, paid = 0, returns = 0, pending = 0;
   for (final e in entries) {
-    if (e['voidedAt'] != null) continue;
+    if (!isRecordedEntry(e)) continue;
     if (e['pendingConfirmation'] == true) {
       pending++;
       continue;
     }
     if (e['kind'] == 'Debt' || e['kind'] == 'Purchase') {
-      invoices += amountCents(e['amount']) - amountCents(e['discount']);
+      invoices += netCents(e);
       paid += amountCents(e['paidNow']);
     } else if (e['kind'] == 'Payment') {
       paid += amountCents(e['amount']);

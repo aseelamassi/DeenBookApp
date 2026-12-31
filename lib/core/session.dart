@@ -12,6 +12,7 @@ class Session extends ChangeNotifier {
       error = null;
       pendingSync = 0;
       pendingWorkerSync = 0;
+      syncError = null;
       workerSetup = false;
       notifyListeners();
     };
@@ -103,6 +104,23 @@ class Session extends ChangeNotifier {
     await reload();
   }
 
+  Future<void> resumeLogin(String phone, String password) async {
+    if (syncing) throw ApiFailure('انتظر انتهاء المزامنة.');
+    // Keep the current route and cached identity if login is interrupted.
+    syncing = true;
+    try {
+      await api.resumeLogin(phone,password);
+      status = api.lastVerifiedStatus;
+      syncError = null;
+      error = null;
+    } finally {
+      syncing = false;
+      notifyListeners();
+    }
+    if (active) await synchronize();
+    if (settings == null) await reload();
+  }
+
   Future<void> loginForWorkerSetup(String phone, String password) async {
     workerSetup = true;
     try { await login(phone, password); }
@@ -122,7 +140,12 @@ class Session extends ChangeNotifier {
         await _refreshPending();
         ledgerV2 = (await api.storage.read('ledgerV2.$shopId')) == 'true';
         if (active && !api.offlineExpired) {
-          settings = await api.get('/api/settings');
+          try {
+            settings = await api.get('/api/settings');
+          } on ApiFailure {
+            if (!api.isOffline) rethrow;
+            settings = {};
+          }
           if (!api.isOffline) unawaited(api.warmOfflineCatalog());
           try {
             final capabilities = await api.get('/api/capabilities');
@@ -154,6 +177,7 @@ class Session extends ChangeNotifier {
   bool? _lastGraceExpired;
   Future<void> checkOfflineGrace() async {
     try { await api.observeOfflineClock(); } catch (_) { /* No financial data is changed. */ }
+    api.observeSessionDeadline();
     final day = api.grace.reminderDay;
     final expired = api.offlineExpired;
     if (day != _lastGraceStage || expired != _lastGraceExpired) {
@@ -193,18 +217,20 @@ class Session extends ChangeNotifier {
       syncError = '$e';
       await _refreshPending();
       revision++;
-      return 0;
+      return e is ApiFailure ? e.completed : 0;
     } finally {
       syncing = false;
       notifyListeners();
     }
   }
 
-  void changed() {
-    unawaited(updatePending());
+  // A view refresh should never initiate an extra outbox scan or a second fetch.
+  void refreshView() {
     revision++;
     notifyListeners();
   }
+
+  void changed() => unawaited(updatePending());
 }
 
 class Scope extends InheritedWidget {

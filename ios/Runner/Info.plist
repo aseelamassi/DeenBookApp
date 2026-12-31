@@ -4,7 +4,11 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
-	<key>NSMicrophoneUsageDescription</key><string>إملاء وصف الحركة بعد ضغط زر الميكروفون.</string>
+	<key>NSCameraUsageDescription</key>
+    <string>تُستخدم الكاميرا عند اختيار تصوير فاتورة المورد لإرفاقها بالفاتورة.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>يتيح الوصول إلى الصور اختيار صورة فاتورة المورد وإرفاقها بالفاتورة.</string>
+    <key>NSMicrophoneUsageDescription</key><string>إملاء وصف الحركة بعد ضغط زر الميكروفون.</string>
     <key>NSSpeechRecognitionUsageDescription</key><string>تحويل وصف الحركة الصوتي إلى نص تراجعه قبل الحفظ.</string>
     <key>NSLocalNetworkUsageDescription</key><string>الاتصال بخادم المحل أثناء التطوير داخل الشبكة المحلية.</string>
     <key>CFBundleDevelopmentRegion</key>

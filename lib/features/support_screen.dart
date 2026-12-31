@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../ui/design.dart';
+import '../services/subscription_contact.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 
 const technicalSupportName = 'لؤي أبو زعنونة';
-const technicalSupportPhone = '+972594301646';
+String get technicalSupportPhone => supportNumber;
 
 Uri get technicalSupportCallUri => Uri(
   scheme: 'tel',
@@ -39,8 +39,12 @@ class TechnicalSupportScreen extends StatelessWidget {
   }
 
   Future<void> _copyPhone(BuildContext context) async {
-    await Clipboard.setData(const ClipboardData(text: technicalSupportPhone));
-    if (context.mounted) message(context, 'تم نسخ رقم الدعم الفني');
+    try {
+      await Clipboard.setData(ClipboardData(text: technicalSupportPhone));
+      if (context.mounted) message(context, 'تم نسخ رقم الدعم الفني');
+    } catch (_) {
+      if (context.mounted) message(context, 'تعذّر النسخ. يمكنك تحديد الرقم يدويًا.');
+    }
   }
 
   @override

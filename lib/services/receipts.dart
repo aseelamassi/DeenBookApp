@@ -5,6 +5,7 @@ import '../core/api.dart';
 import '../core/collection_accounts.dart';
 import '../core/contact_phone.dart';
 import '../core/format.dart';
+import '../core/ledger.dart';
 import '../core/session.dart';
 import '../ui/widgets.dart';
 
@@ -41,11 +42,43 @@ class Receipts {
     Json party,
     Json e,
     String shop,
-  ) => draft(
-    context,
-    '$shop\n${e['pendingConfirmation'] == true ? 'حوالة بانتظار الوصول — ليست إيصال قبض' : 'تم تسجيل الدفعة'}\n${party['name']}\n${money(e['amount'])} · ${dateTimeStamp(e['occurredAt'])}\nرقم الحركة: ${e['id']}',
-    '${party['phone'] ?? ''}',
-  );
+  ) async {
+    if (!canIssuePaymentReceipt(e) || e['partyId'] != party['id']) {
+      message(context, 'الإيصال متاح بعد تأكيد الدفعة على الخادم.');
+      return;
+    }
+    await draft(
+      context,
+      '$shop\nتم تسجيل الدفعة\n${party['name']}\n${money(e['amount'])} · ${dateTimeStamp(e['occurredAt'])}\nرقم الحركة: ${e['id']}',
+      '${party['phone'] ?? ''}',
+    );
+  }
+
+  static String statementText(
+    Json source,
+    String shop, {
+    List<ShopCollectionAccount> collectionAccounts = const [],
+  }) {
+    final s = confirmedStatement(source);
+    String balance(dynamic value) => value == null ? 'غير متاح' : money(value);
+    return [
+      shop,
+      'كشف حساب ${s['party']['name']}',
+      ...statementNotices(s),
+      'رصيد بداية الفترة: ${balance(s['openingBalance'])}',
+      for (final e in s['entries'] as List<Json>)
+        [
+          dateTimeStamp(e['occurredAt']),
+          kinds[e['kind']] ?? 'حركة',
+          money(netCents(e) / 100),
+          if (amountCents(e['paidNow']) != 0) 'دفع فوري ${money(e['paidNow'])}',
+        ].join(' · '),
+      'رصيد نهاية الفترة: ${balance(s['closingBalance'])}',
+      if (s['party']['kind'] == 'Customer' && collectionAccounts.isNotEmpty)
+        ...collectionAccountLines(collectionAccounts),
+    ].join('\n');
+  }
+
   static Future<void> statement(
     BuildContext context,
     Json s,
@@ -53,14 +86,14 @@ class Receipts {
     List<ShopCollectionAccount> collectionAccounts = const [],
   }) => draft(
     context,
-    '$shop\nكشف حساب ${s['party']['name']}\n${s['offlinePartial']==true?'نسخة محلية غير مكتملة — الأرصدة قد تكون غير محدثة\n':''}رصيد بداية الفترة: ${money(s['openingBalance'])}\n${(s['entries'] as List).where((e) => e['voidedAt'] == null).map((e) => '${dateTimeStamp(e['occurredAt'])} · ${kinds[e['kind']]} · ${money((e['amount'] as num) - (e['discount'] as num? ?? 0))}${e['pendingConfirmation'] == true ? ' (بانتظار التأكيد)' : ''}').join('\n')}\nرصيد نهاية الفترة: ${money(s['closingBalance'])}${s['party']['kind'] == 'Customer' && collectionAccounts.isNotEmpty ? '\n${collectionAccountLines(collectionAccounts).join('\n')}' : ''}',
+    statementText(s, shop, collectionAccounts: collectionAccounts),
     '${s['party']['phone'] ?? ''}',
   );
   static Future<bool> confirmTransfer(BuildContext context, Json entry) async {
     if (!await confirm(
       context,
       'تأكيد وصول الحوالة',
-      'هل وصلت حوالة ${money(entry['amount'])} فعلياً؟ بعد التأكيد تُحتسب في الحساب والمقبوضات.',
+      'هل وصلت حوالة ${money(entry['amount'])} فعلياً؟ تُقيد في الحساب والمقبوضات بتاريخ تأكيد الخادم. إذا كنت دون إنترنت، يُعتمد وقت وصول التأكيد إلى الخادم.',
     )) {
       return false;
     }
@@ -71,19 +104,24 @@ class Receipts {
         'POST',
         '/api/transactions/${entry['id']}/confirm',
       );
-      if (updated is Map && updated['queued']==true) {
-        entry['offlineLedgerAction']='confirm';
+      if (updated is Map && updated['queued'] == true) {
+        entry['offlineLedgerAction'] = 'confirm';
         await session.updatePending();
         session.changed();
-        if (context.mounted) message(context,'حُفظ طلب التأكيد؛ سيُعتمد الرصيد بعد المزامنة.');
+        if (context.mounted) {
+          message(context, 'حُفظ طلب التأكيد. سيُعتمد الرصيد بعد المزامنة.');
+        }
         return true;
       }
-      // Make the confirmation visible in the current tile immediately.
-      if (updated is Map) {
-        entry.addAll(Map<String, dynamic>.from(updated));
-      } else {
-        entry['pendingConfirmation'] = false;
+      if (updated is! Map ||
+          updated['id'] != entry['id'] ||
+          updated['partyId'] != entry['partyId'] ||
+          updated['pendingConfirmation'] != false ||
+          !canIssuePaymentReceipt(updated)) {
+        throw ApiFailure('تعذّر التحقق من وصول الحوالة. راجع كشف الحساب.');
       }
+      entry.remove('offlineLedgerAction');
+      entry.addAll(Map<String, dynamic>.from(updated));
       // Re-fetch balances and statements from the backend after confirmation.
       session.changed();
       return true;

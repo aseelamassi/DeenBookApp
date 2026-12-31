@@ -188,7 +188,9 @@ class _SupplierLineCard extends StatefulWidget {
 }
 
 class _SupplierLineCardState extends State<_SupplierLineCard> {
-  static const units = ['كرتونة', 'شوال', 'طرد', 'صندوق', 'كيلو', 'قطعة'];
+  static const units = ['كرتونة', 'شوال', 'طرد', 'صندوق', 'كيلو', 'كغم',
+    'قطعة', 'كيس', 'علبة', 'زجاجة', 'عبوة'];
+  String _selectedUnit(String value) => value.trim().isEmpty ? 'كرتونة' : value.trim();
   late final TextEditingController _name;
   late final TextEditingController _qty;
   late final TextEditingController _price;
@@ -201,7 +203,7 @@ class _SupplierLineCardState extends State<_SupplierLineCard> {
   @override
   void initState() {
     super.initState();
-    _unit = widget.line.unit.isEmpty ? 'كرتونة' : widget.line.unit;
+    _unit = _selectedUnit(widget.line.unit);
     _packs = widget.initialPackCount;
     _name = TextEditingController(text: widget.line.name);
     _qty = TextEditingController(text: quantityText(widget.line.quantity));
@@ -219,7 +221,7 @@ class _SupplierLineCardState extends State<_SupplierLineCard> {
       _name.text = widget.line.name;
     }
     if (oldWidget.line.unit != widget.line.unit) {
-      _unit = widget.line.unit;
+      _unit = _selectedUnit(widget.line.unit);
     }
     if (oldWidget.line.quantity != widget.line.quantity &&
         quantityMillis(_qty.text) != widget.line.quantity) {
@@ -330,11 +332,12 @@ class _SupplierLineCardState extends State<_SupplierLineCard> {
           Text('الوحدة', style: appText(11, weight: FontWeight.w800)),
           const SizedBox(height: 7),
           DropdownButtonFormField<String>(
-            value: _unit,
+            key: ValueKey((widget.line.id, _unit)),
+            initialValue: _unit,
             isExpanded: true,
             decoration: inputDecoration('اختر الوحدة'),
-            items: units
-                .map((unit) => DropdownMenuItem(value: unit, child: Text(unit)))
+            items: {...units, _unit}
+                .map((unit) => DropdownMenuItem(value: unit, child: Text(unit, overflow: TextOverflow.ellipsis)))
                 .toList(),
             onChanged: (unit) {
               if (unit == null) return;

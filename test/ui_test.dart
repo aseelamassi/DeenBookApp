@@ -12,6 +12,7 @@ import 'package:deenbook/features/reports.dart';
 import 'package:deenbook/services/export.dart';
 import 'package:deenbook/ui/theme.dart';
 import 'support/fakes.dart';
+import 'support/network_frames.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -54,7 +55,7 @@ void main() {
     await size(t, const Size(390, 844));
     final s = (await t.runAsync(() => fakeSession(login: false)))!;
     await t.pumpWidget(DeenBookApp(session: s));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     expect(find.text('أهلاً برجعتك'), findsOneWidget);
     expect(find.text('نظرة على محلك'), findsNothing);
     await expectLater(
@@ -62,7 +63,7 @@ void main() {
       matchesGoldenFile('goldens/login.png'),
     );
     await t.tap(find.text('تسجيل الدخول إلى دفتر دين'));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     expect(
       find.text('أدخل رقم الجوال'),
       findsOneWidget,
@@ -76,12 +77,12 @@ void main() {
       await size(t, Size(width, 844));
       final s = (await t.runAsync(() => fakeSession()))!;
       await t.pumpWidget(DeenBookApp(session: s));
-      await t.pumpAndSettle();
+      await pumpNetwork(t);
       expect(find.text('لا توجد حركات بعد'), findsOneWidget);
       expect(find.text('أحمد محمود'), findsNothing);
       expect(t.takeException(), isNull);
       await t.tap(find.text('الموردون'));
-      await t.pumpAndSettle();
+      await pumpNetwork(t);
       expect(find.text('ابدأ بإضافة مورد جديد.'), findsOneWidget);
       expect(t.takeException(), isNull);
     });
@@ -90,7 +91,7 @@ void main() {
     await size(t, const Size(390, 844));
     final s = (await t.runAsync(() => fakeSession(populated: true)))!;
     await t.pumpWidget(DeenBookApp(session: s));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     expect(find.text('650 ₪'), findsOneWidget);
 
     expect(t.takeException(), isNull);
@@ -99,7 +100,7 @@ void main() {
     await size(t, const Size(320, 844));
     final s = (await t.runAsync(() => fakeSession(active: false)))!;
     await t.pumpWidget(DeenBookApp(session: s));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     expect(find.text('جدّد اشتراكك للمتابعة'), findsOneWidget);
     expect(find.text('الرئيسية'), findsNothing);
     expect(find.text('60 ₪'), findsOneWidget);
@@ -119,7 +120,7 @@ void main() {
       await size(t, const Size(320, 760));
       final s = (await t.runAsync(() => fakeSession(populated: true)))!;
       await t.pumpWidget(wrap(s, screen.value));
-      await t.pumpAndSettle();
+      await pumpNetwork(t);
       expect(t.takeException(), isNull);
       if (screen.key == 'statement') {
         expect(find.byTooltip('طباعة كشف الحساب'), findsOneWidget);

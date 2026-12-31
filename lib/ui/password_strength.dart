@@ -2,9 +2,21 @@ import 'package:flutter/material.dart';
 
 import 'theme.dart';
 
-/// Local-only, approximate UI guidance. Never logs or transmits passwords.
-/// The existing registration validator still enforces the server-compatible
-/// minimum length; this indicator does not alter that validation policy.
+const passwordRules = '12 خانة على الأقل، مع حرف إنجليزي كبير وآخر صغير ورقم من 0 إلى 9 ورمز مثل ! أو #.';
+
+/// Match ASP.NET Identity's default ASCII character classes and .NET string
+/// length. Validate new credentials only, never passwords used for sign-in.
+String? newPasswordError(String? value) {
+  final password = value ?? '';
+  if (password.length < 12) return 'استخدم 12 خانة على الأقل';
+  if (!RegExp('[A-Z]').hasMatch(password)) return 'أضف حرفًا إنجليزيًا كبيرًا';
+  if (!RegExp('[a-z]').hasMatch(password)) return 'أضف حرفًا إنجليزيًا صغيرًا';
+  if (!RegExp('[0-9]').hasMatch(password)) return 'أضف رقمًا من 0 إلى 9';
+  if (!RegExp('[^a-zA-Z0-9]').hasMatch(password)) return 'أضف رمزًا مثل ! أو #';
+  return null;
+}
+
+/// Strength is separate from the required password policy.
 enum PasswordStrength { empty, weak, medium, strong }
 
 class PasswordAssessment {
@@ -38,7 +50,7 @@ PasswordAssessment assessPasswordStrength(String password) {
   if (password.runes.length < 12) {
     return const PasswordAssessment(
       PasswordStrength.weak,
-      'استخدم 12 حرفًا على الأقل. يُفضّل مزج الحروف والأرقام والرموز.',
+      'استخدم 12 خانة على الأقل مع الحروف المطلوبة والرقم والرمز.',
     );
   }
 
@@ -94,6 +106,7 @@ class PasswordStrengthIndicator extends StatelessWidget {
         valueListenable: controller,
         builder: (context, value, _) {
           final assessment = assessPasswordStrength(value.text);
+          final missing = newPasswordError(value.text);
           final strengthColor = switch (assessment.strength) {
             PasswordStrength.empty => muted,
             PasswordStrength.weak => const Color(0xFFBE123C),
@@ -102,7 +115,7 @@ class PasswordStrengthIndicator extends StatelessWidget {
           };
           return Semantics(
             liveRegion: true,
-            label: 'قوة كلمة المرور: ${assessment.label}. ${assessment.hint}',
+            label: 'قوة كلمة المرور: ${assessment.label}. ${missing ?? assessment.hint}',
             child: Padding(
               padding: const EdgeInsets.only(top: 8, bottom: 2),
               child: Column(
@@ -146,7 +159,7 @@ class PasswordStrengthIndicator extends StatelessWidget {
                   ),
                   const SizedBox(height: 7),
                   Text(
-                    assessment.hint,
+                    missing ?? assessment.hint,
                     key: const Key('registration-password-strength-hint'),
                     style: appText(10, color: secondaryText),
                   ),

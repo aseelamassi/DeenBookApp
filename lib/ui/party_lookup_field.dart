@@ -227,29 +227,32 @@ class _PartyLookupFieldState extends State<PartyLookupField> {
                           )
                         : ConstrainedBox(
                             constraints: const BoxConstraints(maxHeight: 252),
-                            child: ListView.separated(
-                              shrinkWrap: true,
-                              padding: EdgeInsets.zero,
-                              itemCount: _matches.length,
-                              separatorBuilder: (_, __) => const Divider(height: 1),
-                              itemBuilder: (context, i) {
-                                final item = _matches[i];
-                                final nickname = '${item['nickname'] ?? ''}'.trim();
-                                final phone = '${item['phone'] ?? ''}'.trim();
-                                return ListTile(
-                                  dense: true,
-                                  key: ValueKey('party-option-${item['id']}'),
-                                  leading: const Icon(Icons.person_outline),
-                                  title: Text('${item['name']}'),
-                                  subtitle: nickname.isEmpty && phone.isEmpty
-                                      ? null
-                                      : Text([
-                                          if (nickname.isNotEmpty) nickname,
-                                          if (phone.isNotEmpty) phone,
-                                        ].join(' · ')),
-                                  onTap: () => _choose(item),
-                                );
-                              },
+                            child: Material(
+                              type: MaterialType.transparency,
+                              child: ListView.separated(
+                                shrinkWrap: true,
+                                padding: EdgeInsets.zero,
+                                itemCount: _matches.length,
+                                separatorBuilder: (_, __) => const Divider(height: 1),
+                                itemBuilder: (context, i) {
+                                  final item = _matches[i];
+                                  final nickname = '${item['nickname'] ?? ''}'.trim();
+                                  final phone = '${item['phone'] ?? ''}'.trim();
+                                  return ListTile(
+                                    dense: true,
+                                    key: ValueKey('party-option-${item['id']}'),
+                                    leading: const Icon(Icons.person_outline),
+                                    title: Text('${item['name']}'),
+                                    subtitle: nickname.isEmpty && phone.isEmpty
+                                        ? null
+                                        : Text([
+                                            if (nickname.isNotEmpty) nickname,
+                                            if (phone.isNotEmpty) phone,
+                                          ].join(' · ')),
+                                    onTap: () => _choose(item),
+                                  );
+                                },
+                              ),
                             ),
                           ),
           ),

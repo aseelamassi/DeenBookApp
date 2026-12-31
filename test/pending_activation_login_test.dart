@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
+import 'support/network_frames.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -32,7 +33,7 @@ void main() {
       },
     )))!;
     await tester.pumpWidget(DeenBookApp(session: session));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
     expect(find.text('طلب اشتراك قيد المراجعة'), findsOneWidget);
     expect(find.textContaining('3 أشهر'), findsOneWidget);
     expect(find.text('تحديث حالة الطلب'), findsOneWidget);
@@ -70,19 +71,20 @@ void main() {
     )))!;
 
     await tester.pumpWidget(DeenBookApp(session: session));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
     expect(find.text('اختر مدة الاشتراك'), findsOneWidget);
     expect(find.text('طلب اشتراك قيد المراجعة'), findsNothing);
 
-    await tester.scrollUntilVisible(find.byType(TextField), 250);
+    await tester.scrollUntilVisible(find.byType(TextField).first, 250,
+        scrollable: find.byType(Scrollable).first);
     final senderField = find.byType(TextField).first;
     await tester.enterText(senderField, 'محمد صاحب الحوالة');
-    await tester.testTextInput.hide();
-    await tester.pumpAndSettle();
+    tester.testTextInput.hide();
+    await pumpNetwork(tester);
     final submitButton = find.text('أرسلت التحويل — إرسال طلب التفعيل');
     await tester.ensureVisible(submitButton);
     await tester.tap(submitButton);
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
 
     expect(submissions, 1);
     expect(statusReads, 1); // No extra GET needed after successful POST.
@@ -99,7 +101,7 @@ void main() {
     await mobile(tester);
     final session = (await tester.runAsync(() => fakeSession(active: false)))!;
     await tester.pumpWidget(DeenBookApp(session: session));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
     expect(find.text('اختر مدة الاشتراك'), findsOneWidget);
     expect(find.text('طلب اشتراك قيد المراجعة'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -117,7 +119,7 @@ void main() {
       },
     )))!;
     await tester.pumpWidget(DeenBookApp(session: session));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
     expect(find.text('تعذّر التحقق من حالة طلب الاشتراك'), findsOneWidget);
     expect(find.text('إعادة التحقق'), findsOneWidget);
     expect(find.text('اختر مدة الاشتراك'), findsNothing);

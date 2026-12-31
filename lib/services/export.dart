@@ -136,41 +136,59 @@ class Exports {
       r == null ? 'جميع الفترات' : 'الفترة: ${day(r.start)} — ${day(r.end)}';
   static Future<Uint8List> statementBytes(
     String shop,
-    Json s, {
+    Json source, {
     DateTimeRange? range,
     List<ShopCollectionAccount> collectionAccounts = const [],
-  }) => document(
-    shop,
-    'كشف حساب: ${s['party']['name']}',
-    [
-      rangeLabel(range),
-      if (s['party']['kind'] == 'Customer') ...collectionAccountLines(collectionAccounts),
-      'رصيد بداية الفترة: ${pdfMoney(s['openingBalance'])}',
-      'رصيد نهاية الفترة: ${pdfMoney(s['closingBalance'])}',
-    ],
-    ['التاريخ والوقت', 'الحركة', 'الصافي', 'دفع فوري', 'الرصيد بعدها', 'الوصف'],
-    runningStatement(s)
-        .where((e) => e['voidedAt'] == null && e['offlinePending'] != true)
-        .map(
-          (e) => [
-            dateTimeStamp(e['occurredAt']),
-            kinds[e['kind']] ?? 'حركة',
-            pdfMoney((e['amount'] as num) - (e['discount'] as num? ?? 0)),
-            pdfMoney(e['paidNow']),
-            pdfMoney(e['balanceAfter']),
-            entryDescription(e).replaceAll('₪', 'شيكل'),
-          ],
-        )
-        .toList(),
-  );
+  }) {
+    final s = confirmedStatement(source);
+    String balance(dynamic value) =>
+        value == null ? 'غير متاح' : pdfMoney(value);
+    return document(
+      shop,
+      'كشف حساب: ${s['party']['name']}',
+      [
+        rangeLabel(range),
+        ...statementNotices(s),
+        if (s['party']['kind'] == 'Customer')
+          ...collectionAccountLines(collectionAccounts),
+        'رصيد بداية الفترة: ${balance(s['openingBalance'])}',
+        'رصيد نهاية الفترة: ${balance(s['closingBalance'])}',
+      ],
+      [
+        'التاريخ والوقت',
+        'الحركة',
+        'الصافي',
+        'دفع فوري',
+        'الرصيد بعدها',
+        'الوصف',
+      ],
+      runningStatement(s)
+          .map(
+            (e) => [
+              dateTimeStamp(e['occurredAt']),
+              kinds[e['kind']] ?? 'حركة',
+              pdfMoney(netCents(e) / 100),
+              pdfMoney(e['paidNow']),
+              balance(e['balanceAfter']),
+              entryDescription(e).replaceAll('₪', 'شيكل'),
+            ],
+          )
+          .toList(),
+    );
+  }
+
   static Future<void> statement(
     String shop,
     Json s, {
     DateTimeRange? range,
     List<ShopCollectionAccount> collectionAccounts = const [],
   }) async {
-    final bytes = await statementBytes(shop, s,
-      range: range, collectionAccounts: collectionAccounts);
+    final bytes = await statementBytes(
+      shop,
+      s,
+      range: range,
+      collectionAccounts: collectionAccounts,
+    );
     await Printing.layoutPdf(
       name: 'DeenBook-statement.pdf',
       onLayout: (_) => Future.value(bytes),
@@ -202,13 +220,13 @@ class Exports {
       ],
       ['التاريخ والوقت', 'الحساب', 'الحركة', 'المبلغ', 'الوصف'],
       rows
-          .where((e) => e['voidedAt'] == null && e['offlinePending'] != true)
+          .where(isRecordedEntry)
           .map(
             (e) => [
               dateTimeStamp(e['occurredAt']),
               names[e['partyId']] ?? '',
               kinds[e['kind']] ?? 'حركة',
-              pdfMoney((e['amount'] as num) - (e['discount'] as num? ?? 0)),
+              pdfMoney(netCents(e) / 100),
               entryDescription(e).replaceAll('₪', 'شيكل'),
             ],
           )
@@ -248,11 +266,13 @@ class Exports {
         ['الذمم الحالية على الزبائن', pdfMoney(s['receivables'])],
         ['الذمم الحالية للموردين', pdfMoney(s['payables'])],
         ['ــــــــــــ تفاصيل المشتريات ــــــــــــ', ''],
-        for (final row in (data['purchases']['items'] as List))
+        for (final row in (data['purchases']['items'] as List).where(
+          (row) => isConfirmedEntry(row['entry'] as Map),
+        ))
           [
             '${row['partyName']} · ${dateTimeStamp(row['entry']['occurredAt'])}',
             [
-              'قيمة بعد الخصم: ${pdfMoney((row['entry']['amount'] as num) - (row['entry']['discount'] as num? ?? 0))}',
+              'قيمة بعد الخصم: ${pdfMoney(netCents(row['entry'] as Map) / 100)}',
               'مدفوع: ${pdfMoney(row['entry']['paidNow'])}',
               if ('${row['entry']['counterpartyName'] ?? ''}'.trim().isNotEmpty)
                 'اللي إجا اشترى: ${row['entry']['counterpartyName']}',
@@ -287,19 +307,13 @@ class Exports {
   }) =>
       '\uFEFF${[
         ['التاريخ والوقت', 'الحساب', 'الحركة', 'المبلغ بعد الخصم', 'حالة الحوالة', 'الوصف'].map(csvCell).join(','),
-        if (offlineCopy) ['تنبيه - ليس حركة','نسخة محلية غير مكتملة — قد تكون البيانات قديمة','','','',''].map(csvCell).join(','),
-        if (pendingLocal > 0)
-          [
-            'تنبيه - ليس حركة',
-            ReportExportGuard.pendingNotice(pendingLocal),
-            '', '', '', '',
-          ].map(csvCell).join(','),
-        ...rows.where((e) => e['voidedAt'] == null && e['offlinePending'] != true).map((e) => [csvCell(dateTimeStamp(e['occurredAt'])), csvCell(names[e['partyId']] ?? ''), csvCell(kinds[e['kind']] ?? 'حركة'), decimalMoney(amountCents(e['amount']) - amountCents(e['discount'])), csvCell(e['pendingConfirmation'] == true ? 'بانتظار التأكيد — غير محتسبة' : 'مسجّلة'), csvCell(entryDescription(e))].join(',')),
+        if (offlineCopy) ['تنبيه - ليس حركة', 'نسخة محلية غير مكتملة — قد تكون البيانات قديمة', '', '', '', ''].map(csvCell).join(','),
+        if (pendingLocal > 0) ['تنبيه - ليس حركة', ReportExportGuard.pendingNotice(pendingLocal), '', '', '', ''].map(csvCell).join(','),
+        ...rows.where(isRecordedEntry).map((e) => [csvCell(dateTimeStamp(e['occurredAt'])), csvCell(names[e['partyId']] ?? ''), csvCell(kinds[e['kind']] ?? 'حركة'), decimalMoney(netCents(e)), csvCell(e['pendingConfirmation'] == true ? 'بانتظار التأكيد — غير محتسبة' : 'مسجّلة'), csvCell(entryDescription(e))].join(',')),
         if (customerReport && collectionAccounts.isNotEmpty) ...[
           List.filled(6, '').map(csvCell).join(','),
           ['معلومات التحويل إلى المحل', '', '', '', '', ''].map(csvCell).join(','),
-          for (final a in collectionAccounts)
-            [a.destination, a.accountNumber, 'اسم صاحب الحساب', a.accountHolder, '', ''].map(csvCell).join(','),
+          for (final a in collectionAccounts) [a.destination, a.accountNumber, 'اسم صاحب الحساب', a.accountHolder, '', ''].map(csvCell).join(','),
         ],
       ].join('\r\n')}';
   static Future<void> historyCsv(
@@ -316,11 +330,18 @@ class Exports {
       ShareParams(
         files: [
           XFile.fromData(
-            Uint8List.fromList(utf8.encode(historyCsvText(
-                rows, names, pendingLocal: pendingLocal, offlineCopy:offlineCopy,
-                collectionAccounts: collectionAccounts,
-                customerReport: customerReport,
-              ))),
+            Uint8List.fromList(
+              utf8.encode(
+                historyCsvText(
+                  rows,
+                  names,
+                  pendingLocal: pendingLocal,
+                  offlineCopy: offlineCopy,
+                  collectionAccounts: collectionAccounts,
+                  customerReport: customerReport,
+                ),
+              ),
+            ),
             mimeType: 'text/csv',
           ),
         ],
@@ -332,7 +353,7 @@ class Exports {
     );
   }
 
-  static Future<void> backup(Json data, BuildContext context) async {
+  static Future<void> backup(Uint8List data, BuildContext context) async {
     final box = context.findRenderObject() as RenderBox?;
     final origin = box == null
         ? null
@@ -341,9 +362,7 @@ class Exports {
       ShareParams(
         files: [
           XFile.fromData(
-            Uint8List.fromList(
-              utf8.encode(const JsonEncoder.withIndent('  ').convert(data)),
-            ),
+            data,
             mimeType: 'application/json',
           ),
         ],

@@ -1,3 +1,5 @@
+import 'financial.dart';
+
 /// Advisory customer debt threshold. Null or zero means an unlimited account.
 /// These values are display-only; the backend never blocks a transaction.
 enum CreditLimitLevel { unlimited, normal, near, exceeded }
@@ -14,11 +16,19 @@ class CreditLimitStatus {
   final CreditLimitLevel level;
 
   double get used => debt > 0 ? debt : 0;
-  double get remaining => limit == null ? 0 : (limit! - used).clamp(0, limit!).toDouble();
-  double get excess => limit == null ? 0 : (used - limit!).clamp(0, double.infinity).toDouble();
+  double get remaining => limit == null
+      ? 0
+      : (amountCents(limit) - amountCents(used)).clamp(0, amountCents(limit)) /
+            100;
+  double get excess => limit == null
+      ? 0
+      : (amountCents(used) - amountCents(limit)).clamp(0, double.infinity) /
+            100;
   int get percent => limit == null ? 0 : (used / limit! * 100).round();
-  double get progress => limit == null ? 0 : (used / limit!).clamp(0, 1).toDouble();
-  bool get needsWarning => level == CreditLimitLevel.near || level == CreditLimitLevel.exceeded;
+  double get progress =>
+      limit == null ? 0 : (used / limit!).clamp(0, 1).toDouble();
+  bool get needsWarning =>
+      level == CreditLimitLevel.near || level == CreditLimitLevel.exceeded;
   String get label => switch (level) {
     CreditLimitLevel.unlimited => 'حساب مفتوح (بلا سقف)',
     CreditLimitLevel.normal => 'ضمن سقف الدين',
@@ -28,17 +38,24 @@ class CreditLimitStatus {
 }
 
 CreditLimitStatus creditLimitStatus(num balance, dynamic rawLimit) {
-  final limit = rawLimit is num ? rawLimit.toDouble() : double.tryParse('$rawLimit');
-  final debt = balance.toDouble();
-  if (limit == null || !limit.isFinite || limit <= 0) {
-    return CreditLimitStatus(limit: null, debt: debt, level: CreditLimitLevel.unlimited);
+  final limit = rawLimit is num
+      ? rawLimit.toDouble()
+      : double.tryParse('$rawLimit');
+  final debt = amountCents(balance);
+  if (limit == null || !limit.isFinite || amountCents(limit) <= 0) {
+    return CreditLimitStatus(
+      limit: null,
+      debt: debt / 100,
+      level: CreditLimitLevel.unlimited,
+    );
   }
+  final ceiling = amountCents(limit);
   return CreditLimitStatus(
-    limit: limit,
-    debt: debt,
-    level: debt >= limit
+    limit: ceiling / 100,
+    debt: debt / 100,
+    level: debt >= ceiling
         ? CreditLimitLevel.exceeded
-        : debt >= limit * .8
+        : debt * 5 >= ceiling * 4
         ? CreditLimitLevel.near
         : CreditLimitLevel.normal,
   );

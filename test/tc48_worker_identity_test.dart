@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
+import 'support/network_frames.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -38,10 +39,10 @@ void main() {
     viewport(tester);
     final session = (await tester.runAsync(worker))!;
     await tester.pumpWidget(DeenBookApp(session: session));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
     expect(find.textContaining('المستخدم: سارة أحمد'), findsOneWidget);
     await tester.tap(find.byTooltip('البروفايل'));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
     expect(find.text('المستخدم الحالي: سارة أحمد (عامل)'), findsOneWidget);
     expect(find.text('ملفي الشخصي'), findsOneWidget);
     expect(find.text('الاشتراك والتجديد'), findsNothing);
@@ -56,7 +57,7 @@ void main() {
       session: session,
       child: const MaterialApp(home: WorkerProfileScreen()),
     ));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
     expect(find.text('سارة أحمد'), findsOneWidget);
     expect(find.text('+970599123456'), findsOneWidget);
     expect(find.text('تغيير كلمة المرور'), findsOneWidget);
@@ -68,7 +69,7 @@ void main() {
     viewport(tester);
     final session = (await tester.runAsync(() => worker(active: false)))!;
     await tester.pumpWidget(DeenBookApp(session: session));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
     expect(find.text('اشتراك المحل بحاجة إلى تجديد'), findsOneWidget);
     expect(find.text('اختر مدة الاشتراك'), findsNothing);
     expect(find.text('أرسلت التحويل — إرسال طلب التفعيل'), findsNothing);
@@ -82,7 +83,7 @@ void main() {
       session: session,
       child: const MaterialApp(home: WorkersScreen()),
     ));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
     expect(find.text('اسم العامل'), findsOneWidget);
     expect(find.text('رقم جوال العامل'), findsOneWidget);
     expect(find.textContaining('كلمة مرور العامل'), findsOneWidget);
@@ -113,26 +114,26 @@ void main() {
       session: session,
       child: const MaterialApp(home: WorkersScreen()),
     ));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
 
     final dialogField = find.descendant(
       of: find.byType(AlertDialog),
       matching: find.byType(TextField),
     );
     await tester.tap(find.text('تعديل الاسم'));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
     expect(tester.widget<TextField>(dialogField).controller!.text, 'سارة');
     await tester.enterText(dialogField, 'اسم ملغى');
     await tester.tap(find.text('إلغاء'));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
     expect(tester.takeException(), isNull);
     expect(savedNames, isEmpty);
 
     await tester.tap(find.text('تعديل الاسم'));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
     await tester.enterText(dialogField, '  سارة أحمد  ');
     await tester.tap(find.text('حفظ الاسم'));
-    await tester.pumpAndSettle();
+    await pumpNetwork(tester);
     expect(tester.takeException(), isNull);
     expect(savedNames, ['سارة أحمد']);
     expect(find.text('سارة أحمد'), findsOneWidget);

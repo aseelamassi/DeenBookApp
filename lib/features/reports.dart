@@ -79,7 +79,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     padding: const EdgeInsets.only(top: 5),
     child: Text(
       '$label: $value',
-      style: const TextStyle(color: muted, fontSize: 12),
+      style: TextStyle(color: context.deen.muted, fontSize: 12),
     ),
   );
 
@@ -93,23 +93,36 @@ class _ReportsScreenState extends State<ReportsScreen> {
           IconButton(
             tooltip: 'طباعة التقرير',
             onPressed: () async {
-              if (!await ReportExportGuard.confirmServerOnly(context, session)) return;
-              if (!mounted) return;
+              if (!await ReportExportGuard.confirmServerOnly(
+                context,
+                session,
+              )) {
+                return;
+              }
+              if (!context.mounted) return;
               try {
                 final local = session.isOffline;
                 final data = await load();
-                if (!mounted) return;
+                if (!context.mounted) return;
                 if (!local && session.isOffline) {
-                  message(context, 'انقطع الاتصال بالخادم. أعد المحاولة لتصدير نسخة محلية.');
+                  message(
+                    context,
+                    'انقطع الاتصال بالخادم. أعد المحاولة لتصدير نسخة محلية.',
+                  );
                   return;
                 }
                 await Exports.report(
-                  session.shopName, data, range,
-                  pendingLocal: session.pendingFinancialSync, offlineCopy:local,
-                  collectionAccounts: collectionAccountsFromSettings(session.settings),
+                  session.shopName,
+                  data,
+                  range,
+                  pendingLocal: session.pendingFinancialSync,
+                  offlineCopy: local,
+                  collectionAccounts: collectionAccountsFromSettings(
+                    session.settings,
+                  ),
                 );
               } catch (e) {
-                if (mounted) message(context, e);
+                if (context.mounted) message(context, e);
               }
             },
             icon: const Icon(Icons.print_outlined),
@@ -121,26 +134,36 @@ class _ReportsScreenState extends State<ReportsScreen> {
           padding: const EdgeInsets.all(18),
           children: [
             const Heading('ملخص حركة المحل'),
-            const Text(
+            Text(
               'اختَر الفترة التي تريد مراجعتها. الذمم بالأسفل هي الأرصدة الحالية، وليست فقط حركات الفترة.',
-              style: TextStyle(color: muted),
+              style: TextStyle(color: context.deen.muted),
             ),
-            if (collectionAccountsFromSettings(session.settings).isNotEmpty) ...[
+            if (collectionAccountsFromSettings(
+              session.settings,
+            ).isNotEmpty) ...[
               const SizedBox(height: 12),
-              Surface(child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('معلومات التحويل إلى المحل',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 5),
-                  for (final item in collectionAccountsFromSettings(session.settings))
-                    Padding(
-                      padding: const EdgeInsets.only(top: 5),
-                      child: Text('${item.destination} · ${item.accountHolder} · ${item.accountNumber}',
-                        style: const TextStyle(fontSize: 12)),
+              Surface(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'معلومات التحويل إلى المحل',
+                      style: TextStyle(fontWeight: FontWeight.bold),
                     ),
-                ],
-              )),
+                    const SizedBox(height: 5),
+                    for (final item in collectionAccountsFromSettings(
+                      session.settings,
+                    ))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 5),
+                        child: Text(
+                          '${item.destination} · ${item.accountHolder} · ${item.accountNumber}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ],
             const SizedBox(height: 12),
             Wrap(
@@ -176,7 +199,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
             ),
             if (session.pendingFinancialSync > 0 || session.isOffline)
               Surface(
-                color: const Color(0xFFFFF1DF),
+                color: context.deen.peach,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -244,7 +267,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                                 child: metric(
                                   'دفعنا للموردين',
                                   summary['paid'],
-                                  color: orange,
+                                  color: context.deen.warm,
                                 ),
                               ),
                             ],
@@ -274,7 +297,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                                 child: metric(
                                   'نقد خرج',
                                   cash['supplierCashOut'],
-                                  color: orange,
+                                  color: context.deen.warm,
                                 ),
                               ),
                             ],
@@ -306,7 +329,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                                 child: metric(
                                   'نحن مدينون للموردين',
                                   summary['payables'],
-                                  color: orange,
+                                  color: context.deen.warm,
                                 ),
                               ),
                             ],
@@ -323,27 +346,41 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           const Heading('4. تفاصيل المشتريات ومن استلمها'),
-                          ...((s.data!['purchases']['items'] as List).take(40).map((row) {
+                          ...((s.data!['purchases']['items'] as List).take(40).map((
+                            row,
+                          ) {
                             final e = row['entry'] as Map;
                             final lines = (e['items'] as List? ?? []);
                             return ListTile(
                               contentPadding: EdgeInsets.zero,
-                              title: Text('${row['partyName']} · ${money(e['amount'])}',
-                                  style: appText(12, weight: FontWeight.w800)),
-                              subtitle: Text([
-                                dateTimeStamp(e['occurredAt']),
-                                if ('${e['counterpartyName'] ?? ''}'.trim().isNotEmpty)
-                                  'اللي إجا اشترى: ${e['counterpartyName']}',
-                                if (lines.isNotEmpty)
-                                  'الأصناف: ${lines.map((x) => '${x['name']} × ${x['quantity']} ${x['unit']}').join('، ')}',
-                                if ('${e['note'] ?? ''}'.trim().isNotEmpty) '${e['note']}',
-                              ].join(' · ')),
+                              title: Text(
+                                '${row['partyName']} · ${money(e['amount'])}',
+                                style: appText(12, weight: FontWeight.w800),
+                              ),
+                              subtitle: Text(
+                                [
+                                  dateTimeStamp(e['occurredAt']),
+                                  if ('${e['counterpartyName'] ?? ''}'
+                                      .trim()
+                                      .isNotEmpty)
+                                    'اللي إجا اشترى: ${e['counterpartyName']}',
+                                  if (lines.isNotEmpty)
+                                    'الأصناف: ${lines.map((x) => '${x['name']} × ${x['quantity']} ${x['unit']}').join('، ')}',
+                                  if ('${e['note'] ?? ''}'.trim().isNotEmpty)
+                                    '${e['note']}',
+                                ].join(' · '),
+                              ),
                             );
                           })),
-                          if ((s.data!['purchases']['items'] as List).length > 40)
-                            const Text('باقي الحركات موجودة في نسخة التقرير المطبوعة.'),
+                          if ((s.data!['purchases']['items'] as List).length >
+                              40)
+                            const Text(
+                              'باقي الحركات موجودة في نسخة التقرير المطبوعة.',
+                            ),
                           if (s.data!['purchases']['truncated'] == true)
-                            const Text('تنبيه: التقرير تجاوز 5000 حركة؛ ضيّق الفترة لضمان عرض جميع التفاصيل.'),
+                            const Text(
+                              'تنبيه: التقرير تجاوز 5000 حركة؛ ضيّق الفترة لضمان عرض جميع التفاصيل.',
+                            ),
                         ],
                       ),
                     ),
@@ -375,7 +412,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
 }
 
 class HistoryScreen extends StatefulWidget {
-  const HistoryScreen({super.key});
+  const HistoryScreen({super.key, this.suppliers = false});
+  final bool suppliers;
   @override
   State<HistoryScreen> createState() => _HistoryScreenState();
 }
@@ -384,7 +422,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
   List<Json> rows = [];
   final names = <String, String>{};
   DateTimeRange? range;
-  String? kind, error, partyKind = 'Customer';
+  String? kind, error;
+  late String? partyKind = widget.suppliers ? 'Supplier' : 'Customer';
   Json? selectedParty;
   String periodLabel = 'كل الفترات';
   bool pendingOnly = false;
@@ -420,7 +459,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
       final data = selectedParty == null
           ? await api.get(
               '/api/transactions',
-              query: {...query, 'includeVoided': true, 'page': page + 1, 'size': 30},
+              query: {
+                ...query,
+                'includeVoided': true,
+                'page': page + 1,
+                'size': 30,
+              },
             )
           : await accountHistory(selectedParty!, query);
       final entries = (data['items'] as List)
@@ -442,7 +486,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
           page++;
           total = data['total'];
           overview = data['overview'] == null
-              ? historyTotals(rows, supplier:partyKind=='Supplier')
+              ? historyTotals(rows, supplier: partyKind == 'Supplier')
               : Map<String, dynamic>.from(data['overview']);
         });
       }
@@ -509,12 +553,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
               )
             : await accountHistory(exportParty, params);
         if (!local && session.isOffline) {
-          throw StateError('انقطع الاتصال بالخادم أثناء تجهيز التقرير. أعد المحاولة عند عودة الاتصال.');
+          throw StateError(
+            'انقطع الاتصال بالخادم أثناء تجهيز التقرير. أعد المحاولة عند عودة الاتصال.',
+          );
         }
         fetched += (response['items'] as List).length;
         entries.addAll(
-          (response['items'] as List).map((e) => Map<String, dynamic>.from(e))
-              .where((e) => e['voidedAt'] == null),
+          (response['items'] as List)
+              .map((e) => Map<String, dynamic>.from(e))
+              .where(isRecordedEntry),
         );
         if (fetched >= (response['total'] as int) ||
             (response['items'] as List).isEmpty) {
@@ -541,7 +588,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
       if (!mounted) return;
       if (csv) {
         await Exports.historyCsv(
-          context, entries, printNames, pendingLocal: pendingLocal, offlineCopy:local,
+          context,
+          entries,
+          printNames,
+          pendingLocal: pendingLocal,
+          offlineCopy: local,
           customerReport: partyKind == 'Customer',
           collectionAccounts: collectionAccountsFromSettings(session.settings),
         );
@@ -553,7 +604,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
           selectedRange,
           selectedKind,
           selectionLabel: selectedLabel,
-          pendingLocal: pendingLocal, offlineCopy:local,
+          pendingLocal: pendingLocal,
+          offlineCopy: local,
           customerReport: partyKind == 'Customer',
           collectionAccounts: collectionAccountsFromSettings(session.settings),
         );
@@ -568,7 +620,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Future<void> shareSummary() async {
     final session = Scope.of(context);
     if (!await ReportExportGuard.confirmServerOnly(context, session)) return;
-    if (!mounted || printing || busy || error != null || overview == null) return;
+    if (!mounted || printing || busy || error != null || overview == null) {
+      return;
+    }
     final local = session.isOffline;
     setState(() => printing = true);
     try {
@@ -578,7 +632,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
       Json shareOverview;
       if (selectedParty != null) {
         final response = await accountHistory(selectedParty!, query);
-        shareOverview = historyTotals((response['items'] as List).whereType<Map>().where((e)=>e['offlinePending']!=true).map((e)=>Map<String,dynamic>.from(e)).toList(),supplier:partyKind=='Supplier');
+        shareOverview = historyTotals(
+          (response['items'] as List)
+              .whereType<Map>()
+              .where(isRecordedEntry)
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList(),
+          supplier: partyKind == 'Supplier',
+        );
       } else {
         final entries = <Json>[];
         var pageNumber = 1;
@@ -599,7 +660,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               .toList();
           fetched += pageEntries.length;
           totalEntries = (response['total'] as num? ?? fetched).toInt();
-          entries.addAll(pageEntries.where((e) => e['voidedAt'] == null && e['offlinePending'] != true));
+          entries.addAll(pageEntries.where(isRecordedEntry));
           if (fetched >= totalEntries || pageEntries.isEmpty) break;
         }
         shareOverview = historyTotals(
@@ -607,6 +668,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
           supplier: partyKind == 'Supplier',
         );
       }
+      if (!mounted) return;
       if (!local && session.isOffline) {
         message(context, 'انقطع الاتصال. أعد المحاولة قبل مشاركة الملخص.');
         return;
@@ -615,11 +677,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
       // party balance is always fetched fresh and describes today's balance.
       num? currentBalance;
       num? groupOutstanding;
-      if (local || session.pendingFinancialSync>0) {
+      if (local || session.pendingFinancialSync > 0) {
         // Cached/projected current balances are not authoritative.
       } else if (selectedParty != null) {
-        final card = await session.api.get('/api/parties/${selectedParty!['id']}');
-        currentBalance = card['balance'] as num?;
+        final card = await session.api.get(
+          '/api/parties/${selectedParty!['id']}',
+        );
+        currentBalance = (card['confirmedBalance'] ?? card['balance']) as num?;
         if (currentBalance == null) {
           throw StateError('تعذر قراءة الرصيد الحالي للحساب. أعد المحاولة.');
         }
@@ -630,6 +694,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         final accounts = await session.api.get(endpoint);
         groupOutstanding = accounts['outstanding'] as num?;
       }
+      if (!mounted) return;
       if (!mounted) return;
       if (!local && session.isOffline) {
         message(context, 'انقطع الاتصال. أعد المحاولة قبل مشاركة الملخص.');
@@ -648,7 +713,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
         pendingLocal: session.pendingFinancialSync,
         collectionAccounts: collectionAccountsFromSettings(session.settings),
       );
-      await Receipts.draft(context, local ? 'نسخة محلية غير مكتملة — قد تكون البيانات قديمة\n$draft' : draft, '');
+      await Receipts.draft(
+        context,
+        local
+            ? 'نسخة محلية غير مكتملة — قد تكون البيانات قديمة\n$draft'
+            : draft,
+        '',
+      );
     } catch (e) {
       if (mounted) message(context, e);
     } finally {
@@ -734,7 +805,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 printing ? 'جاري…' : 'طباعة',
                 icon: Icons.print_outlined,
                 height: 34,
-                background: navy,
+                background: context.deen.solid,
                 foreground: Colors.white,
                 onTap: canExport ? () => printAll() : null,
               ),
@@ -748,10 +819,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
           children: [
             if (session.ledgerV2) ...[
               Segments<String>(
-                items: const {
-                  'Customer': 'الزبائن',
-                  'Supplier': 'الموردون',
-                },
+                items: const {'Customer': 'الزبائن', 'Supplier': 'الموردون'},
                 selected: partyKind ?? 'Customer',
                 onSelected: (v) {
                   if (printing) return;
@@ -797,7 +865,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             child: Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: canvas,
+                                color: context.deen.page,
                                 borderRadius: BorderRadius.circular(14),
                               ),
                               child: Column(
@@ -805,7 +873,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                 children: [
                                   Text(
                                     start ? 'من تاريخ' : 'إلى تاريخ',
-                                    style: appText(10, color: muted),
+                                    style: appText(
+                                      10,
+                                      color: context.deen.muted,
+                                    ),
                                   ),
                                   const SizedBox(height: 3),
                                   Text(
@@ -834,7 +905,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           children: [
                             Text(
                               'الحساب',
-                              style: appText(10, color: secondaryText),
+                              style: appText(10, color: context.deen.secondary),
                             ),
                             const SizedBox(height: 6),
                             DesignButton(
@@ -845,7 +916,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                       ? 'كل الزبائن ⌄'
                                       : 'اختر زبوناً ⌄'),
                               height: 46,
-                              background: canvas,
+                              background: context.deen.page,
                               onTap: printing ? null : chooseAccount,
                             ),
                             if (selectedParty != null)
@@ -866,7 +937,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           children: [
                             Text(
                               'نوع الحركة',
-                              style: appText(10, color: secondaryText),
+                              style: appText(10, color: context.deen.secondary),
                             ),
                             const SizedBox(height: 6),
                             DropdownButtonFormField<String>(
@@ -874,15 +945,17 @@ class _HistoryScreenState extends State<HistoryScreen> {
                               initialValue: kind ?? 'all',
                               isExpanded: true,
                               style: appText(11, weight: FontWeight.w800),
-                              decoration: const InputDecoration(
-                                fillColor: canvas,
+                              decoration: InputDecoration(
+                                fillColor: context.deen.page,
                                 contentPadding: EdgeInsets.symmetric(
                                   horizontal: 12,
                                   vertical: 10,
                                 ),
                               ),
                               items: [
-                                for (final e in reportKindsFor(partyKind).entries)
+                                for (final e in reportKindsFor(
+                                  partyKind,
+                                ).entries)
                                   DropdownMenuItem(
                                     value: e.key,
                                     child: Text(
@@ -906,7 +979,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       ),
                     ],
                   ),
-                  if (session.ledgerV2 && partyKind == 'Customer' &&
+                  if (session.ledgerV2 &&
+                      partyKind == 'Customer' &&
                       (kind == null || kind == 'Payment'))
                     CheckboxListTile(
                       dense: true,
@@ -931,10 +1005,19 @@ class _HistoryScreenState extends State<HistoryScreen> {
               Row(
                 children: [
                   for (final stat in [
-                    (partyKind == 'Supplier' ? 'الفواتير' : 'المشتريات', 'invoices', navy),
-                    (partyKind == 'Supplier' ? 'مدفوع للموردين' : 'المدفوعات المؤكدة',
-                        partyKind == 'Supplier' ? 'paid' : 'received', green),
-                    ('المرتجعات', 'returns', orange),
+                    (
+                      partyKind == 'Supplier' ? 'الفواتير' : 'المشتريات',
+                      'invoices',
+                      context.deen.primary,
+                    ),
+                    (
+                      partyKind == 'Supplier'
+                          ? 'مدفوع للموردين'
+                          : 'المدفوعات المؤكدة',
+                      partyKind == 'Supplier' ? 'paid' : 'received',
+                      context.deen.success,
+                    ),
+                    ('المرتجعات', 'returns', context.deen.warm),
                   ]) ...[
                     if (stat.$2 != 'invoices') const SizedBox(width: 8),
                     Expanded(
@@ -944,7 +1027,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           vertical: 12,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: context.deen.surface,
                           borderRadius: BorderRadius.circular(18),
                         ),
                         child: Column(
@@ -952,7 +1035,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             Text(
                               stat.$1,
                               textAlign: TextAlign.center,
-                              style: appText(10, color: secondaryText),
+                              style: appText(10, color: context.deen.secondary),
                             ),
                             const SizedBox(height: 8),
                             FittedBox(
@@ -974,17 +1057,19 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 pendingOnly
                     ? 'الحوالات المعلقة: ${overview!['pendingCount'] ?? 0} · لم تُحتسب ضمن المدفوعات المؤكدة'
                     : 'المدفوعات المعروضة مؤكدة، ولا تشمل الحوالات المعلقة',
-                style: appText(10, color: secondaryText),
+                style: appText(10, color: context.deen.secondary),
               ),
               const SizedBox(height: 14),
             ],
             if (session.isOffline || session.pendingFinancialSync > 0)
               Surface(
-                color: paleOrange,
+                color: context.deen.peach,
                 child: Text(
                   session.isOffline
                       ? 'التصدير المحلي قد يكون ناقصاً؛ اتصل بالخادم للحصول على نسخة معتمدة.'
-                      : ReportExportGuard.pendingNotice(session.pendingFinancialSync),
+                      : ReportExportGuard.pendingNotice(
+                          session.pendingFinancialSync,
+                        ),
                 ),
               ),
             Row(
@@ -994,7 +1079,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     'تصدير Excel / CSV',
                     icon: Icons.file_download_outlined,
                     onTap: canExport ? () => printAll(csv: true) : null,
-                    background: Colors.white,
+                    background: context.deen.surface,
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -1002,8 +1087,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   child: DesignButton(
                     'مشاركة الملخص',
                     icon: Icons.share_outlined,
-                    background: const Color(0xFFECFDF5),
-                    foreground: green,
+                    background: context.deen.mint,
+                    foreground: context.deen.success,
                     onTap: canExport && overview != null ? shareSummary : null,
                   ),
                 ),

@@ -4,7 +4,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../ui/widgets.dart';
 
-const configuredSupportPhone = String.fromEnvironment('SUPPORT_PHONE');
+const defaultSupportPhone = '+972594301646';
+const configuredSupportPhone = String.fromEnvironment('SUPPORT_PHONE', defaultValue: defaultSupportPhone);
+String get supportNumber => '+${normalizeSupportPhone(configuredSupportPhone) ?? defaultSupportPhone.substring(1)}';
 
 String? normalizeSupportPhone(String raw) {
   var phone = raw.trim().replaceAll(RegExp(r'[\s()+-]'), '');

@@ -35,7 +35,8 @@ String? loginPhoneError(String? input) {
 }
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, this.resume = false});
+  final bool resume;
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
@@ -59,7 +60,13 @@ class _LoginScreenState extends State<LoginScreen> {
       error = null;
     });
     try {
-      await Scope.of(context).login(phoneNumber(phone.text)!, password.text);
+      final session = Scope.of(context);
+      if (widget.resume) {
+        await session.resumeLogin(phoneNumber(phone.text)!,password.text);
+        if (mounted) Navigator.of(context).pop();
+      } else {
+        await session.login(phoneNumber(phone.text)!, password.text);
+      }
     } catch (e) {
       if (mounted) setState(() => error = '$e');
     } finally {
@@ -78,8 +85,10 @@ class _LoginScreenState extends State<LoginScreen> {
               padding: const EdgeInsets.all(20),
               children: [
                 Text(
-                  'دخول المالك والعاملين — دفتر دين',
-                  style: appText(12, color: orange, weight: FontWeight.w800),
+                  widget.resume
+                      ? 'أعد الدخول بحسابك نفسه لإرسال الحركات المحفوظة'
+                      : 'دخول المالك والعاملين — دفتر دين',
+                  style: appText(12, color: context.deen.warm, weight: FontWeight.w800),
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -89,7 +98,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 6),
                 Text(
                   'سجّل دخولك وتابع حسابات محلك من مكان واحد.',
-                  style: appText(12, color: secondaryText),
+                  style: appText(12, color: context.deen.secondary),
                 ),
                 const SizedBox(height: 24),
                 AutofillGroup(
@@ -140,7 +149,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 hidden ? 'إظهار' : 'إخفاء',
                                 style: appText(
                                   11,
-                                  color: navy,
+                                  color: context.deen.primary,
                                   weight: FontWeight.w800,
                                 ),
                               ),
@@ -157,7 +166,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 open(context, const AccountHelp(reset: true)),
                             child: Text(
                               'نسيت كلمة المرور؟',
-                              style: appText(11, color: secondaryText),
+                              style: appText(11, color: context.deen.secondary),
                             ),
                           ),
                         ),
@@ -166,7 +175,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             padding: const EdgeInsets.only(bottom: 16),
                             child: Text(
                               error!,
-                              style: const TextStyle(color: Colors.red),
+                              style: TextStyle(color: context.deen.danger),
                             ),
                           ),
                         BusyButton(
@@ -175,7 +184,10 @@ class _LoginScreenState extends State<LoginScreen> {
                           busy: busy,
                         ),
                         const SizedBox(height: 20),
-                        TextButton(
+                        if (widget.resume)
+                          TextButton(onPressed: busy ? null : () => Navigator.pop(context),
+                              child: const Text('الرجوع دون تغيير الحساب'))
+                        else TextButton(
                           onPressed: () => open(context, const AccountHelp()),
                           child: Text.rich(
                             TextSpan(
@@ -184,7 +196,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   text: 'محلك جديد معنا؟ ',
                                   style: appText(
                                     13,
-                                    color: navy,
+                                    color: context.deen.primary,
                                     weight: FontWeight.w700,
                                   ),
                                 ),
@@ -192,7 +204,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   text: 'إنشاء حساب للمحل',
                                   style: appText(
                                     14,
-                                    color: orange,
+                                    color: context.deen.warm,
                                     weight: FontWeight.w900,
                                   ).copyWith(decoration: TextDecoration.underline),
                                 ),
@@ -210,19 +222,19 @@ class _LoginScreenState extends State<LoginScreen> {
                 Text(
                   'تدخل إلى نفس حساب المحل وبياناته المحفوظة، من أي جهاز.',
                   textAlign: TextAlign.center,
-                  style: appText(11, color: muted),
+                  style: appText(11, color: context.deen.muted),
                 ),
               ],
             ),
           ),
           Container(
-            color: Colors.white,
+            color: context.deen.surface,
             width: double.infinity,
             padding: const EdgeInsets.all(14),
             child: Text(
               '● دفتر دين — حساب شخصي · دفتر مشترك للمحل',
               textAlign: TextAlign.center,
-              style: appText(10, color: secondaryText, weight: FontWeight.w700),
+              style: appText(10, color: context.deen.secondary, weight: FontWeight.w700),
             ),
           ),
         ],

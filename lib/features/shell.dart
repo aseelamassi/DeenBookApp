@@ -1,15 +1,16 @@
 import 'privacy.dart';
+import 'auth.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
+import '../core/app_version.dart';
 import '../core/session.dart';
 import '../services/receipts.dart';
 import '../ui/theme.dart';
 import '../ui/design.dart';
 import '../core/format.dart';
-import '../services/export.dart';
 import '../ui/widgets.dart';
 import 'catalog.dart';
 import '../core/credit_limit.dart';
@@ -30,6 +31,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int tab = 0;
   Timer? _syncTimer;
   bool _initialized = false;
+  bool _foreground = true;
+  int _idleTicks = 0;
 
   @override
   void didChangeDependencies() {
@@ -41,27 +44,36 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     // Connectivity can return while the app is idle. Retry often enough to
     // start sync promptly without relying on an extra connectivity package.
     _syncTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (!mounted) return;
+      if (!mounted || !_foreground) return;
       final session = Scope.of(context);
+      if (session.api.needsLogin || session.syncing) return;
       if (session.pendingSync > 0 || session.isOffline ||
           (session.api.grace.elapsed ?? Duration.zero) >= const Duration(hours: 1)) {
         session.synchronize();
       } else {
-        // Refresh remote changes from other workers' devices on the open tab.
-        session.changed();
+        // Keep the 15 s outbox cadence. Only the idle home view waits a
+        // minute. Do not reload a screen hidden behind another route.
+        if (ModalRoute.of(context)?.isCurrent != true) return;
+        if (tab == 0 && ++_idleTicks < 4) return;
+        _idleTicks = 0;
+        session.refreshView();
       }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Scope.of(context).synchronize();
+      if (!mounted) return;
+      final session = Scope.of(context);
+      if (session.isOffline || session.pendingSync > 0) {
+        unawaited(session.synchronize());
+      }
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && mounted) {
-      final session = Scope.of(context);
-      session.synchronize();
-      session.changed();
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground && mounted) {
+      _idleTicks = 0;
+      unawaited(Scope.of(context).synchronize());
     }
   }
 
@@ -171,10 +183,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      session.syncing
-                          ? 'مزامنة…'
-                          : session.isOffline
+                      session.isOffline
                           ? 'محلي'
+                          : session.syncing
+                          ? 'مزامنة…'
                           : session.pendingSync > 0
                           ? '${session.pendingSync} معلّقة'
                           : 'محفوظ ✓',
@@ -194,9 +206,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         body: SafeArea(
           child: Column(
             children: [
-              if (session.isOffline || session.pendingSync > 0)
+              // Normal offline saves use the status button in the app bar.
+              // Keep the banner for problems the user can act on.
+              if (session.api.needsLogin ||
+                  (!session.isOffline && session.pendingSync > 0 && session.syncError != null))
                 Material(
-                  color: session.isOffline
+                  color: session.api.needsLogin
                       ? const Color(0xFFFFF0DF)
                       : const Color(0xFFEEF5FF),
                   child: Padding(
@@ -207,31 +222,31 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                     child: Row(
                       children: [
                         Icon(
-                          session.isOffline
-                              ? Icons.cloud_off_outlined
-                              : session.syncError != null
-                              ? Icons.sync_problem
-                              : Icons.cloud_upload_outlined,
+                          session.api.needsLogin
+                              ? Icons.login_outlined
+                              : Icons.sync_problem,
                           size: 20,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            session.isOffline
-                                ? 'تعذّر الوصول إلى الخادم. ${session.pendingSync} عملية محفوظة بانتظار المزامنة.'
-                                : session.syncError != null
-                                ? 'تعذّرت المزامنة. ${session.pendingSync} عملية محفوظة على الجهاز.'
-                                : session.syncing
-                                ? 'تجري مزامنة العمليات المحفوظة مع الخادم…'
-                                : '${session.pendingSync} عملية محفوظة بانتظار تأكيد الخادم.',
+                            session.api.needsLogin
+                                ? 'انتهت جلسة الخادم. عملياتك محفوظة على الجهاز إلى أن تسجّل الدخول بنفس الحساب.'
+                                : 'توجد عمليات تحتاج إلى مراجعة في مركز المزامنة.',
                             style: const TextStyle(fontSize: 12),
                           ),
                         ),
-                        TextButton(
-                          onPressed: () =>
-                              open(context, const SyncCenterScreen()),
-                          child: const Text('التفاصيل'),
-                        ),
+                        if (session.api.needsLogin)
+                          TextButton(
+                            onPressed: session.syncing ? null : () =>
+                                open(context, const LoginScreen(resume:true)),
+                            child: const Text('إعادة تسجيل الدخول'),
+                          )
+                        else
+                          TextButton(
+                            onPressed: () => open(context, const SyncCenterScreen()),
+                            child: const Text('التفاصيل'),
+                          ),
                       ],
                     ),
                   ),
@@ -382,11 +397,18 @@ class HomeScreen extends StatelessWidget {
                   ),
                 );
                 final names = <String, String>{};
-                final customerIds = <String>{};
+                if (session.ledgerV2 && recent['partyNames'] is Map) {
+                  for (final pair in (recent['partyNames'] as Map).entries) {
+                    if (pair.value is String) names[pair.key.toString()] = pair.value;
+                  }
+                }
+                final customerIds = names.keys.toSet();
                 await Future.wait(
                   entries.map((e) => e['partyId'] as String).toSet().map((
                     id,
                   ) async {
+                    // Older servers and local-only movements may omit names.
+                    if (customerIds.contains(id)) return;
                     final p = await session.api.get('/api/parties/$id');
                     names[id] = '${p['name']}';
                     if (p['kind'] == 'Customer') customerIds.add(id);
@@ -737,6 +759,7 @@ class BalanceBox extends StatelessWidget {
 }
 
 class ShopDrawer extends StatelessWidget {
+  static final _version = installedVersion();
   const ShopDrawer({super.key});
   @override
   Widget build(BuildContext context) {
@@ -964,10 +987,15 @@ class ShopDrawer extends StatelessWidget {
                     },
                   ),
                   const SizedBox(height: 10),
-                  Text(
-                    'تطبيق دفتر دين v1.2.1 · حفظ ومزامنة البيانات',
-                    textAlign: TextAlign.center,
-                    style: appText(10, color: muted),
+                  FutureBuilder<String?>(
+                    future: _version,
+                    builder: (_, snapshot) => Text(
+                      snapshot.hasData
+                          ? 'تطبيق دفتر دين · الإصدار ‎${snapshot.data}‎'
+                          : 'تطبيق دفتر دين · حفظ ومزامنة البيانات',
+                      textAlign: TextAlign.center,
+                      style: appText(10, color: muted),
+                    ),
                   ),
                 ],
               ),

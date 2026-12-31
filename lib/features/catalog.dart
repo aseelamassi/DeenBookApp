@@ -20,6 +20,35 @@ import '../core/weight_pricing.dart';
 import '../core/voice_command.dart';
 import 'transaction.dart';
 
+// Only show the second balance on request. A new local account has no
+// confirmed balance, even if its draft has an opening amount.
+Widget _balanceHeading(Json statement) {
+  final party = Json.from(statement['party'] as Map);
+  final label = Text(
+    balanceLabel(party),
+    style: appText(12, color: secondaryText),
+  );
+  final localAccount = statement['unconfirmedParty'] == true;
+  final confirmed = party['confirmedBalance'];
+  if (!localAccount && confirmed == null) return label;
+  return Tooltip(
+    triggerMode: TooltipTriggerMode.tap,
+    showDuration: const Duration(seconds: 5),
+    message: localAccount
+        ? 'هذا الحساب محفوظ على الجهاز.'
+        : 'يُحسب الرصيد المعروض من الحركات المتاحة على الجهاز. '
+          'آخر رصيد مؤكّد بعد المزامنة ${money(confirmed)}.',
+    child: Wrap(
+      spacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        label,
+        const Icon(Icons.info_outline_rounded, size: 16, color: secondaryText),
+      ],
+    ),
+  );
+}
+
 class CatalogScreen extends StatefulWidget {
   const CatalogScreen({
     super.key,
@@ -37,6 +66,10 @@ class CatalogScreen extends StatefulWidget {
 class _CatalogScreenState extends State<CatalogScreen> {
   final search = TextEditingController();
   final _searchFocus = FocusNode();
+  final _scroll = ScrollController();
+  (String, String, String, String?, String?)? _loadedQuery;
+  (String, String, String, String?, String?) get _query =>
+      (widget.mode, search.text.trim(), sort, filter, category);
 
   // Android can hide the keyboard while the TextField remains focused.
   // When it is tapped again, make the next character append to the query
@@ -110,42 +143,65 @@ class _CatalogScreenState extends State<CatalogScreen> {
     debounce?.cancel();
     _searchFocus.removeListener(_onSearchFocusChanged);
     _searchFocus.dispose();
+    _scroll.dispose();
     search.dispose();
     super.dispose();
   }
 
   Future<void> load({bool more = false, bool background = false}) async {
     final id = ++request;
-    final nextPage = more ? page + 1 : 1;
+    final query = _query;
+    final sameQuery = _loadedQuery == query;
+    final append = more && sameQuery;
+    final firstPage = append ? page + 1 : 1;
+    final lastPage = append ? firstPage : sameQuery && page > 1 ? page : 1;
     _loading = true;
     _refreshQueued = false;
-    if (!background) {
+    if (!sameQuery && _scroll.hasClients) _scroll.jumpTo(0);
+    if (!background || !sameQuery) {
       setState(() {
         busy = true;
         error = null;
-        if (!more) {
+        if (!sameQuery) {
           rows = [];
           page = 0;
+          total = 0;
+          _loadedQuery = null;
         }
       });
     }
     try {
       final session = Scope.of(context);
       final api = session.api;
-      final data = await api.get(
-        '/api/${widget.mode}',
-        query: {
-          'search': search.text.trim(),
-          'sort': sort,
-          if (filter != null) 'filter': filter,
-          if (category != null) 'category': category,
-          'page': nextPage,
-          'size': 30,
-        },
-      );
-      if (!mounted || id != request) return;
+      final result = <Json>[if (append) ...rows];
+      final seen = result.map((r) => r['id']).toSet();
+      var count = 0;
+      var loadedPage = firstPage;
+      // Replace the whole visible window at once. Keep existing rows on
+      // failure and ignore stale pages returned after a search or filter change.
+      for (var n = firstPage; n <= lastPage; n++) {
+        final data = await api.get(
+          '/api/${widget.mode}',
+          query: {
+            'search': query.$2, 'sort': query.$3,
+            if (filter != null) 'filter': filter,
+            if (category != null) 'category': category,
+            'page': n, 'size': 30,
+          },
+        );
+        if (!mounted || id != request || query != _query) return;
+        count = (data['total'] as num).toInt();
+        loadedPage = n;
+        final items = data['items'] as List;
+        for (final item in items.whereType<Map>()) {
+          if (item['id'] == null || seen.add(item['id'])) {
+            result.add(Map<String, dynamic>.from(item));
+          }
+        }
+        if (items.isEmpty || n * 30 >= count) break;
+      }
       Json? stats = overview;
-      if (session.ledgerV2 && !more) {
+      if (session.ledgerV2 && !append) {
         stats = products
             ? {
                 'categories': (await api.get(
@@ -154,19 +210,17 @@ class _CatalogScreenState extends State<CatalogScreen> {
               }
             : await api.get('/api/${widget.mode}/overview');
       }
-      if (!mounted || id != request) return;
+      if (!mounted || id != request || query != _query) return;
       setState(() {
-        rows = [
-          if (more) ...rows,
-          ...(data['items'] as List).map((e) => Map<String, dynamic>.from(e)),
-        ];
-        total = data['total'];
-        page = nextPage;
+        _loadedQuery = query;
+        rows = result;
+        total = count;
+        page = loadedPage;
         overview = stats;
         error = null;
       });
     } catch (e) {
-      if (mounted && id == request && (!background || page == 0)) {
+      if (mounted && id == request && query == _query && (!background || page == 0)) {
         setState(() => error = '$e');
       }
     } finally {
@@ -594,6 +648,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
       onRefresh: load,
       child: Width(
         child: ListView(
+          controller: _scroll,
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
           children: [
@@ -1065,7 +1120,7 @@ class _PartyFormState extends State<PartyForm> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Text(
-                    'الرقم المحلي يُحفظ بمقدمة +970 تلقائيًا. ولرقم +972 اكتبي المقدمة الدولية.',
+                    'الرقم المحلي يُحفظ بمقدمة +970 تلقائيًا. ولرقم +972 اكتب المقدمة الدولية.',
                     style: appText(11, color: secondaryText),
                   ),
                 ),
@@ -1257,15 +1312,12 @@ class _SupplierDetailState extends State<SupplierDetail> {
             .toList();
         final totals = historyTotals(entries, supplier: true);
         final balance = (supplier['balance'] as num?) ?? 0;
+        final partial = statement['offlinePartial'] == true;
+        final local = partial || supplier['confirmedBalance'] != null;
         return Width(
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              if (statement['offlinePartial'] == true)
-                Surface(
-                  color: paleOrange,
-                  child: const Text('هذا كشف محلي جزئي؛ المعاملات السابقة التي لم تُحمّل على الجهاز تحتاج اتصالًا لعرضها.'),
-                ),
               Surface(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1297,8 +1349,7 @@ class _SupplierDetailState extends State<SupplierDetail> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(balanceLabel(supplier),
-                              style: appText(12, color: secondaryText)),
+                          _balanceHeading(statement),
                           const SizedBox(height: 4),
                           amount(balance.abs(), size: 28, color: orange),
                           if ('${supplier['category'] ?? ''}'.isNotEmpty)
@@ -1310,9 +1361,9 @@ class _SupplierDetailState extends State<SupplierDetail> {
                     const SizedBox(height: 12),
                     Row(
                       children: [
-                        Expanded(child: metric('إجمالي الفواتير', totals['invoices'])),
+                        Expanded(child: metric(local ? 'الفواتير المؤكدة' : 'إجمالي الفواتير', totals['invoices'])),
                         const SizedBox(width: 8),
-                        Expanded(child: metric('إجمالي المدفوع', totals['paid'])),
+                        Expanded(child: metric(local ? 'الدفعات المؤكدة' : 'إجمالي المدفوع', totals['paid'])),
                       ],
                     ),
                   ],
@@ -1351,7 +1402,7 @@ class _SupplierDetailState extends State<SupplierDetail> {
                     Row(
                       children: [
                         Expanded(
-                          child: Text('سجل الحركات المالي',
+                          child: Text(partial ? 'الحركات على الجهاز' : 'سجل الحركات المالي',
                               style: appText(14, weight: FontWeight.w900)),
                         ),
                         SoftTag('${entries.length}'),
@@ -1362,7 +1413,7 @@ class _SupplierDetailState extends State<SupplierDetail> {
                         style: appText(11, color: secondaryText)),
                     const SizedBox(height: 12),
                     if (entries.isEmpty)
-                      const Text('لا توجد حركات مسجلة للمورد بعد.')
+                      Text(partial ? 'لا توجد حركات محفوظة على هذا الجهاز.' : 'لا توجد حركات مسجلة للمورد بعد.')
                     else
                       for (final entry in runningStatement(statement).reversed) ...[
                         entryTile(
@@ -1426,10 +1477,20 @@ class _PartyDetailState extends State<PartyDetail> {
     future ??= load();
   }
 
-  Future<Json> load() => Scope.of(context).api.get(
-    '/api/parties/${widget.id}/statement',
-    query: range == null ? null : period(range!.start, range!.end),
-  );
+  Future<Json> load() async {
+    final api = Scope.of(context).api;
+    final selected = range;
+    final path = '/api/parties/${widget.id}';
+    final statement = await api.get(
+      '$path/statement',
+      query: selected == null ? null : period(selected.start, selected.end),
+    );
+    if (selected == null) return statement;
+    // A date-limited statement carries the closing balance at the cut-off.
+    // Use today's card for new payments and credit-limit decisions.
+    final current = await api.get(path);
+    return {...statement, 'party': current, 'currentBalance': current['balance']};
+  }
   void refresh() => setState(() {
     future = load();
   });
@@ -1489,6 +1550,8 @@ class _PartyDetailState extends State<PartyDetail> {
     builder: (c, s) {
       final ready = s.connectionState == ConnectionState.done && s.hasData;
       final data = s.data;
+      final partial = data?['offlinePartial'] == true;
+      final local = partial || data?['party']?['confirmedBalance'] != null;
       return Scaffold(
         appBar: AppBar(
           title: Text(data?['party']?['kind'] == 'Supplier'
@@ -1551,17 +1614,12 @@ class _PartyDetailState extends State<PartyDetail> {
                 child: ListView(
                   padding: const EdgeInsets.all(20),
                   children: [
-                    if (data!['offlinePartial'] == true)
-                      Surface(
-                        color: paleOrange,
-                        child: const Text('هذا كشف محلي جزئي؛ يلزم الإنترنت لاسترجاع باقي الحركات القديمة.'),
-                      ),
                     Surface(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Heading(
-                            '${data['party']['name']}',
+                            '${data!['party']['name']}',
                             action: IconButton(
                               tooltip: 'تعديل البطاقة',
                               icon: const Icon(Icons.edit_outlined),
@@ -1598,10 +1656,7 @@ class _PartyDetailState extends State<PartyDetail> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  balanceLabel(Map<String, dynamic>.from(data['party'])),
-                                  style: appText(12, color: secondaryText),
-                                ),
+                                _balanceHeading(data),
                                 const SizedBox(height: 4),
                                 amount((data['party']['balance'] as num).abs(),
                                     size: 28,
@@ -1702,7 +1757,7 @@ class _PartyDetailState extends State<PartyDetail> {
                         Expanded(
                           child: Text(
                             range == null
-                                ? 'كل الحركات'
+                                ? (partial ? 'الحركات على الجهاز' : 'كل الحركات')
                                 : '${day(range!.start)} — ${day(range!.end)}',
                           ),
                         ),
@@ -1755,7 +1810,7 @@ class _PartyDetailState extends State<PartyDetail> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text('سجل الحركات المالي',
+                            Text(partial && range != null ? 'الحركات على الجهاز' : 'سجل الحركات المالي',
                                 style: appText(14, weight: FontWeight.w800)),
                             const SizedBox(height: 6),
                             Text(
@@ -1769,8 +1824,8 @@ class _PartyDetailState extends State<PartyDetail> {
                               children: [
                                 Expanded(child: metric(
                                   data['party']['kind'] == 'Supplier'
-                                      ? 'إجمالي الفواتير'
-                                      : 'إجمالي المشتريات',
+                                      ? (local ? 'الفواتير المؤكدة' : 'إجمالي الفواتير')
+                                      : (local ? 'المشتريات المؤكدة' : 'إجمالي المشتريات'),
                                   historyTotals(
                                     (data['entries'] as List)
                                         .map((e) => Map<String, dynamic>.from(e as Map))
@@ -1780,7 +1835,7 @@ class _PartyDetailState extends State<PartyDetail> {
                                 )),
                                 const SizedBox(width: 8),
                                 Expanded(child: metric(
-                                  data['party']['kind'] == 'Supplier'
+                                  data['party']['kind'] == 'Supplier' && !local
                                       ? 'مدفوع للمورد'
                                       : 'الدفعات المؤكدة',
                                   historyTotals(
@@ -1797,10 +1852,12 @@ class _PartyDetailState extends State<PartyDetail> {
                         ),
                       ),
                     if ((data['entries'] as List).isEmpty)
-                      const Empty(
-                        'لا توجد حركات',
-                        'سجّل أول عملية ليبدأ كشف الحساب.',
-                      )
+                      partial
+                          ? const Center(child: Text('لا توجد حركات محفوظة على هذا الجهاز.'))
+                          : const Empty(
+                              'لا توجد حركات',
+                              'سجّل أول عملية ليبدأ كشف الحساب.',
+                            )
                     else
                       Surface(
                         child: Column(

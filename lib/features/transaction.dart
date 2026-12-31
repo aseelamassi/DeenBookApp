@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:uuid/uuid.dart';
 
 import '../core/api.dart';
@@ -98,18 +99,26 @@ Future<void> quickAction(BuildContext context) async {
   }
 }
 
+String invoiceImageError(ImageSource source, String code) {
+  final denied = code.contains('denied') || code.contains('restricted');
+  if (!denied) return 'تعذّر فتح الصورة. يمكنك استخدام طريقة أخرى أو حفظ الفاتورة دون صورة.';
+  final permission = source == ImageSource.camera ? 'الكاميرا' : 'الصور';
+  return 'لم يُسمح بالوصول إلى $permission. يمكنك تغيير الإذن من الإعدادات أو حفظ الفاتورة دون صورة.';
+}
+
 class TransactionScreen extends StatefulWidget {
   const TransactionScreen({
     super.key,
     this.kind = 'Debt',
     this.party,
     this.initialProduct,
+    this.rejectedRecord,
     this.initialVoiceDraft,
     this.voice = false,
     this.supplier = false,
   });
   final String kind;
-  final Json? party, initialProduct;
+  final Json? party, initialProduct, rejectedRecord;
   final bool voice, supplier;
   final VoiceDraft? initialVoiceDraft;
   @override
@@ -160,8 +169,11 @@ class _TransactionScreenState extends State<TransactionScreen> {
         invoicePhotoBase64 = base64Encode(bytes);
         invoicePhotoContentType = jpeg ? 'image/jpeg' : 'image/png';
       });
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      message(context, invoiceImageError(source, e.code));
     } catch (_) {
-      if (mounted) message(context, 'تعذّر التقاط الصورة. تحقق من صلاحية الكاميرا أو استخدم المعرض.');
+      if (mounted) message(context, 'تعذّر اختيار الصورة. يمكنك حفظ الفاتورة دون صورة.');
     } finally {
       if (mounted) setState(() => photoBusy = false);
     }
@@ -267,6 +279,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
   bool voiceOpen = false;
   int voiceRevision = 0;
   Json? party, pending;
+  String? replacesId;
   late String kind;
   String method = 'Cash';
   bool supplier = false,
@@ -279,7 +292,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
   bool get isInvoice => kind == 'Debt' || kind == 'Purchase';
   bool get isCustomerDebt => kind == 'Debt' && !supplier;
   bool get isCustomerPayment => kind == 'Payment' && !supplier;
-  bool get timestampOnSave => isInvoice || kind == 'Payment' || (supplier && kind == 'Return');
+  bool get timestampOnSave => replacesId == null && (isInvoice || kind == 'Payment' || (supplier && kind == 'Return'));
   bool get hasPayment =>
       kind == 'Payment' || (isInvoice && (cents(paid.text) ?? 0) > 0);
   String get supplierInvoiceNote {
@@ -319,13 +332,21 @@ class _TransactionScreenState extends State<TransactionScreen> {
     final s = Scope.of(context);
     draft = PendingOperation(s.api.storage, s.shopId, userId: s.api.verifiedUserId);
     try {
-      final data = await draft.read();
+      final existing = await draft.read();
+      final rejected = widget.rejectedRecord;
+      final data = existing ?? (rejected == null ? null : Json.from(rejected['body'] as Map));
       if (data != null) {
-        pending = data;
-        hadUncertain = true;
+        if (existing != null && (rejected == null ||
+            existing['operationId'] != rejected['operationId'])) {
+          replacesId = data.remove('_replacesOperationId') as String?;
+          pending = data;
+          hadUncertain = true;
+        } else {
+          replacesId = rejected!['operationId'] as String;
+        }
         kind = data['kind'];
         total.text = '${data['amount']}';
-        paid.text = '${data['paidNow']}';
+        paid.text = '${data['paidNow'] ?? 0}';
         _supplierNoteEdited = true;
         note.text = data['note'] ?? '';
         reference.text = data['reference'] ?? '';
@@ -354,15 +375,18 @@ class _TransactionScreenState extends State<TransactionScreen> {
           final count = int.tryParse(pattern.firstMatch(note.text)?.group(1) ?? '');
           if (count != null && count > 0) supplierPackCounts[item.id] = count;
         }
-        method = data['method'];
-        when = DateTime.parse(data['occurredAt']).toLocal();
-        party = await s.api.get('/api/parties/${data['partyId']}');
+        method = data['method'] ?? 'Cash';
+        when = DateTime.tryParse('${data['occurredAt']}')?.toLocal() ?? when;
+        if (party?['id'] != data['partyId']) {
+          party = null;
+          party = await s.api.get('/api/parties/${data['partyId']}');
+        }
         supplier = party?['kind'] == 'Supplier';
       }
     } catch (e) {
       error = '$e';
     } finally {
-      if (pending == null && supplier && isInvoice && modern) {
+      if (replacesId == null && pending == null && supplier && isInvoice && modern) {
         itemMode = true;
         _refreshSupplierInvoiceNote();
       }
@@ -436,7 +460,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
   }
 
   Future<void> dictate() async {
-    if (busy || restoring || pending != null || voiceOpen) return;
+    if (busy || restoring || pending != null || replacesId != null || voiceOpen) return;
     final session = Scope.of(context);
     final shop = session.api.savedShopId;
     final user = session.api.verifiedUserId;
@@ -500,6 +524,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
   }
 
   Future<void> save() async {
+    if (busy || restoring || photoBusy || voiceOpen) return;
     final activeApi = Scope.of(context).api;
     if (draft.shopId != activeApi.savedShopId || draft.userId != activeApi.verifiedUserId) {
       message(context, 'تغيّر الحساب. افتح شاشة الحركة من جديد.');
@@ -606,21 +631,23 @@ class _TransactionScreenState extends State<TransactionScreen> {
             : note.text.trim(),
       };
       // Persist the exact request before network I/O; retries never create another ID.
-      await draft.save(pending!);
+      await draft.save({...pending!, if (replacesId != null) '_replacesOperationId':replacesId});
       final saved = await session.api.request(
         'POST',
         '/api/transactions',
         body: pending,
+        replacesOperationId:replacesId,
       );
       final queued = saved is Map && saved['queued'] == true;
       await draft.clear();
       await session.updatePending();
       if (!queued &&
           receipt &&
+          pending?['pendingConfirmation'] != true &&
           !supplier &&
           kind == 'Payment' &&
           mounted &&
-          saved is Map) {
+          saved is Map && canIssuePaymentReceipt(saved)) {
         try {
           await Receipts.payment(
             context,
@@ -641,7 +668,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
         message(
           context,
           queued
-              ? 'تم حفظ الحركة على الجهاز بانتظار تأكيد المزامنة من الخادم.'
+              ? 'حُفظت الحركة على الجهاز'
               : 'تمت مزامنة الحركة وحفظها على الخادم',
         );
         Navigator.pop(context, true);
@@ -650,7 +677,13 @@ class _TransactionScreenState extends State<TransactionScreen> {
       if (e is ApiFailure && e.uncertain) hadUncertain = true;
       if (e is ApiFailure && !e.uncertain && !hadUncertain) {
         await draft.clear();
+        replacesId = pending?['operationId'] as String?;
         pending = null;
+        await session.updatePending();
+      } else if (e is ApiFailure && e.rejected) {
+        // A conflict is ambiguous. Require review in the sync center before
+        // creating a different financial intent.
+        await session.updatePending();
       }
       if (mounted) setState(() => error = '$e');
     } finally {
@@ -659,6 +692,15 @@ class _TransactionScreenState extends State<TransactionScreen> {
   }
 
   Future<void> discard() async {
+    if (busy || pending == null) return;
+    final session = Scope.of(context);
+    final id = pending!['operationId'];
+    final queued = await session.api.currentOutbox();
+    if (!mounted || busy || pending?['operationId'] != id) return;
+    if (queued.any((e) => e['operationId'] == id && e['blocked'] != true)) {
+      message(context, 'الحركة بانتظار المزامنة. أعد محاولة حفظ نفس الحركة أو راجع مركز المزامنة.');
+      return;
+    }
     if (!await confirm(
       context,
       'إلغاء المسودة المحفوظة',
@@ -679,7 +721,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
   }
 
   Widget _partySelector() {
-    if (widget.party != null || pending != null) {
+    if (widget.party != null || pending != null || replacesId != null) {
       return ListTile(
         tileColor: const Color(0xFFF7F8FB),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -821,6 +863,11 @@ class _TransactionScreenState extends State<TransactionScreen> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                if (replacesId != null)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: Text('تصحيح حركة مرفوضة. راجع المبلغ والتاريخ قبل الحفظ. ستُغلق النسخة المرفوضة بعد تأكيد التصحيح.'),
+                  ),
                 if (pending != null)
                   Surface(
                     color: paleOrange,
@@ -1191,7 +1238,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                         contentPadding: EdgeInsets.zero,
                                         title: const Text('الحوالة لم تصل بعد'),
                                         subtitle: const Text(
-                                          'تُحفظ بانتظار التأكيد، ولا تغيّر الرصيد أو المقبوضات.',
+                                          'لا تغيّر الرصيد أو المقبوضات حتى يؤكد الخادم وصولها، وتُقيد بتاريخ التأكيد.',
                                         ),
                                         value: waiting,
                                         onChanged: (v) =>
@@ -1678,14 +1725,16 @@ class _TransactionScreenState extends State<TransactionScreen> {
                           title: const Text(
                             'فتح مسودة إيصال عبر واتساب بعد الحفظ',
                           ),
-                          subtitle: const Text('تراجع الرسالة وترسلها بنفسك.'),
-                          value: receipt,
-                          onChanged: (v) => setState(() => receipt = v!),
+                          subtitle: Text(pendingTransfer
+                              ? 'يتاح الإيصال بعد تأكيد وصول الحوالة.'
+                              : 'تراجع الرسالة وترسلها بنفسك.'),
+                          value: receipt && !pendingTransfer,
+                          onChanged: pendingTransfer || busy
+                              ? null : (v) => setState(() => receipt = v!),
                         ),
                       if (isCustomerDebt && party != null) ...[
                         Builder(builder: (context) {
-                          final balance = (party!['balance'] as num? ?? 0).toDouble();
-                          final projected = balance + (net - actualPayment) / 100;
+                          final projected = (amountCents(party!['balance']) + net - actualPayment) / 100;
                           final status = creditLimitStatus(projected, party!['creditLimit']);
                           if (!status.needsWarning) return const SizedBox.shrink();
                           return Surface(

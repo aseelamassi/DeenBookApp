@@ -1,3 +1,4 @@
+import 'financial.dart';
 import 'format.dart';
 import 'report_kinds.dart';
 import 'collection_accounts.dart';
@@ -25,7 +26,7 @@ String buildReportShareSummary({
     supplier ? 'ملخص حركات الموردين' : 'ملخص حركات الزبائن',
     periodLabel,
     individual
-        ? '${supplier ? 'المورد' : 'الزبون'}: ${partyName!.trim()}'
+        ? '${supplier ? 'المورد' : 'الزبون'}: ${partyName.trim()}'
         : supplier ? 'النطاق: جميع الموردين' : 'النطاق: جميع الزبائن',
     'نوع الحركة: ${reportKindLabel(partyKind, kind)}',
   ];
@@ -36,10 +37,10 @@ String buildReportShareSummary({
 
   // Do not include irrelevant categories or zero-valued financial rows.
   final movements = <String>[
-    if (invoice != 0) '${supplier ? 'الفواتير' : 'المشتريات'}: ${money(invoice)}',
-    if (payment != 0)
+    if (amountCents(invoice) != 0) '${supplier ? 'الفواتير' : 'المشتريات'}: ${money(invoice)}',
+    if (amountCents(payment) != 0)
       '${supplier ? 'المدفوع للموردين' : 'الدفعات المؤكدة من الزبائن'}: ${money(payment)}',
-    if (returned != 0) 'المرتجعات: ${money(returned)}',
+    if (amountCents(returned) != 0) 'المرتجعات: ${money(returned)}',
   ];
   if (movements.isEmpty) {
     lines.add('لا توجد حركات مالية مؤكدة ضمن الفلاتر المختارة.');
@@ -51,6 +52,7 @@ String buildReportShareSummary({
   }
 
   if (individual && currentBalance != null) {
+    currentBalance = amountCents(currentBalance) / 100;
     lines.add('— الرصيد الحالي للحساب (حتى اليوم، خارج نطاق فلتر الفترة) —');
     if (supplier) {
       lines.add(currentBalance > 0

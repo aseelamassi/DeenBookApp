@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:image_picker/image_picker.dart';
 
 import '../core/format.dart';
+import '../core/api.dart' show ApiFailure;
 import '../core/collection_accounts.dart';
 import '../core/session.dart';
 import '../services/export.dart';
@@ -14,6 +15,7 @@ import '../ui/theme.dart';
 import '../ui/design.dart';
 import '../ui/password_strength.dart';
 import 'sync_center.dart';
+import 'support_screen.dart';
 import '../ui/widgets.dart';
 
 // Play build: access already-entitled accounts or start a free trial, no purchase flow.
@@ -113,6 +115,7 @@ class _AccountHelpState extends State<AccountHelp> {
   // Becomes true only after the server confirms initial paid registration.
   // Editing the transfer must NEVER call POST /api/registration again.
   bool paidRegistrationCreated = false;
+  bool _trialCreated = false;
   String? error, receiptBase64, receiptContentType;
   final name = TextEditingController(),
       phone = TextEditingController(),
@@ -131,7 +134,7 @@ class _AccountHelpState extends State<AccountHelp> {
   }
 
   Future<void> submitRegistration() async {
-    if (busy) return;
+    if (busy || _trialCreated) return;
     if (playConsumptionOnly && !trial) return;
     if (!trial && sender.text.trim().isEmpty) {
       setState(() => error = 'اسم صاحب الحوالة مطلوب');
@@ -167,14 +170,24 @@ class _AccountHelpState extends State<AccountHelp> {
         paidRegistrationCreated = true;
       }
       if (trial) {
-        await Navigator.of(context).push(MaterialPageRoute<void>(
+        // A confirmed trial must never return to a live registration form.
+        _trialCreated = true;
+        final navigator = Navigator.of(context);
+        final loginPhone = phoneNumber(phone.text)!;
+        final loginPassword = password.text;
+        final success = MaterialPageRoute<void>(
           builder: (_) => _TrialActivatedScreen(
             start: '${result['trialStartedAt']}',
             end: '${result['trialEndsAt']}',
-            phone: phoneNumber(phone.text)!,
-            password: password.text,
+            phone: loginPhone,
+            password: loginPassword,
           ),
-        ));
+        );
+        if (navigator.canPop()) {
+          await navigator.pushReplacement(success);
+        } else {
+          await navigator.push(success);
+        }
       } else {
         await Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) => _PendingActivationPreview(
@@ -256,7 +269,7 @@ class _AccountHelpState extends State<AccountHelp> {
                 ],
                 Text(
                   widget.reset
-                      ? 'نساعدك ترجع لحسابك'
+                      ? 'استعادة الوصول إلى الحساب'
                       : [
                           'افتح دفتر محلك الإلكتروني في دقيقة',
                           'ابدأ بالطريقة التي تناسبك',
@@ -276,6 +289,19 @@ class _AccountHelpState extends State<AccountHelp> {
                   style: appText(12, color: secondaryText),
                 ),
                 const SizedBox(height: 24),
+                if (widget.reset) ...[
+                  Text('بعد التحقق من هويتك يساعدك الدعم على استعادة حساب المحل نفسه. لا تحذف التطبيق أو الحساب.',
+                      style: appText(12, color: secondaryText)),
+                  const SizedBox(height: 10),
+                  SelectableText(supportNumber, textDirection: TextDirection.ltr,
+                      textAlign: TextAlign.center, style: appText(18, weight: FontWeight.bold)),
+                  OutlinedButton.icon(
+                    onPressed: () => open(context, const TechnicalSupportScreen()),
+                    icon: const Icon(Icons.call_outlined),
+                    label: const Text('اتصل بالدعم أو انسخ الرقم'),
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 if (widget.reset || step == 0)
                   Form(
                     key: form,
@@ -310,10 +336,10 @@ class _AccountHelpState extends State<AccountHelp> {
                                       icon: Icon(passwordHidden ? Icons.visibility_outlined : Icons.visibility_off_outlined),
                                     ),
                                   ),
-                                  validator: (v) => (v?.length ?? 0) < 12
-                                      ? 'استخدمي كلمة مرور من 12 حرفاً على الأقل'
-                                      : null,
+                                  validator: newPasswordError,
                                 ),
+                                const SizedBox(height: 8),
+                                const Text(passwordRules, style: TextStyle(fontSize: 12)),
                                 PasswordStrengthIndicator(controller: password),
                               ],
                             ),
@@ -429,7 +455,15 @@ class _AccountHelpState extends State<AccountHelp> {
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Text(error!, style: const TextStyle(color: Colors.red)),
                   ),
-                BusyButton(
+                if (_trialCreated)
+                  BusyButton(label: 'تسجيل الدخول', onPressed: () async {
+                    try {
+                      await Scope.of(context).login(phoneNumber(phone.text)!, password.text);
+                    } catch (e) {
+                      if (mounted) setState(() => error = '$e');
+                    }
+                  })
+                else BusyButton(
                   busy: busy,
                   label: widget.reset || step == 2
                       ? (widget.reset
@@ -446,7 +480,7 @@ class _AccountHelpState extends State<AccountHelp> {
                       return;
                     }
                     if (widget.reset) {
-                      await contact(context, request);
+                      await contact(context, request, supportPhone: supportNumber);
                     } else if (step == 2) {
                       await submitRegistration();
                     } else {
@@ -454,16 +488,16 @@ class _AccountHelpState extends State<AccountHelp> {
                     }
                   },
                 ),
-                if (!widget.reset && step > 0)
+                if (!_trialCreated && !widget.reset && step > (paidRegistrationCreated ? 1 : 0))
                   TextButton(
-                    onPressed: () => setState(() => step--),
+                    onPressed: busy ? null : () => setState(() => step--),
                     child: const Text('رجوع للخطوة السابقة'),
                   ),
                 const SizedBox(height: 20),
                 Text(
                   widget.reset
                       ? 'لن نطلب كلمة مرورك في رسالة.'
-                      : 'كلمة المرور تحفظ في الخادم بصورة مشفّرة ولا تُرسل للإدارة أو واتساب.',
+                      : 'لا تشارك كلمة مرورك مع أي شخص، حتى مع الدعم الفني.',
                   textAlign: TextAlign.center,
                   style: appText(11, color: muted),
                 ),
@@ -561,8 +595,8 @@ class _PaymentInstructionsState extends State<_PaymentInstructions> {
               const SizedBox(height: 6),
               Text(
                 widget.destination == 'bank'
-                    ? 'استخدمي بيانات بنك فلسطين للتحويل البنكي.'
-                    : 'للتحويل عبر ${_paymentDestinationLabel(widget.destination)} استخدمي رقم الجوال الظاهر أعلاه، وتحققي من اسم المستلم في خدمة التحويل قبل الإرسال.',
+                    ? 'استخدم بيانات بنك فلسطين للتحويل البنكي.'
+                    : 'للتحويل عبر ${_paymentDestinationLabel(widget.destination)} استخدم رقم الجوال الظاهر أعلاه، وتحقق من اسم المستلم في خدمة التحويل قبل الإرسال.',
                 style: appText(11, color: secondaryText),
               ),
             ],
@@ -740,14 +774,17 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   }
   @override
   void dispose() { sender.dispose(); super.dispose(); }
-  Future<void> loadActivation() async {
+  Future<void> loadActivation({bool requirePending = false}) async {
     if (!mounted) return;
     setState(() {
       checkingActivation = true;
       activationError = null;
     });
     try {
-      final result = await Scope.of(context).api.get('/api/subscription/activation');
+      final api = Scope.of(context).api;
+      final result = requirePending
+          ? await api.request('GET', '/api/subscription/activation', forceOnline: true)
+          : await api.get('/api/subscription/activation');
       if (!mounted) return;
       final raw = result['request'];
       final request = raw is Map<String, dynamic>
@@ -755,6 +792,9 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
           : raw is Map
               ? Map<String, dynamic>.from(raw)
               : null;
+      if (requirePending && request?['status'] != 'Pending') {
+        throw ApiFailure('تغيّرت حالة الطلب. حدّث حالة الاشتراك قبل إرسال طلب آخر.');
+      }
       setState(() {
         activationRequest = request;
         activationStatus = request?['status'] as String?;
@@ -809,6 +849,10 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text('المحل: ${s.shopName}', style: appText(13, weight: FontWeight.w800)),
+              if (DateTime.tryParse('${activationRequest?['createdAt']}') != null) ...[
+                const SizedBox(height: 8),
+                Text('وقت الطلب: ${dateTimeStamp(activationRequest!['createdAt'])}'),
+              ],
               if (activationRequest?['months'] is num) ...[
                 const SizedBox(height: 8),
                 Text('الخطة: ${(activationRequest!['months'] as num).toInt() == 1 ? 'شهر واحد · 60 ₪' : '3 أشهر · 150 ₪'}'),
@@ -901,7 +945,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
       }
       setState(() {
         activationRequest = {
-          if (result is Map && result['id'] != null) 'id': result['id'],
+          if (result['id'] != null) 'id': result['id'],
+          if (result['createdAt'] != null) 'createdAt': result['createdAt'],
           'status': 'Pending',
           'months': submittedMonths,
           'senderName': submittedSender,
@@ -911,6 +956,15 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
         activationError = null;
         checkingActivation = false;
       });
+    } on ApiFailure catch (e) {
+      if (!mounted) return;
+      if (e.status == 409) {
+        // Another device may have submitted a different plan or sender.
+        // Show only the live server record, never the unsent form.
+        await loadActivation(requirePending: true);
+      } else {
+        message(context, e);
+      }
     } catch (e) { if (mounted) message(context, e); }
     finally { if (mounted) setState(() => busy = false); }
   }
@@ -1125,8 +1179,13 @@ class _WorkersScreenState extends State<WorkersScreen> {
     final session = Scope.of(context);
     final normalized = phoneNumber(phone.text);
     if (name.text.trim().isEmpty || name.text.trim().length > 160 ||
-        normalized == null || password.text.length < 12) {
-      message(context, 'أدخل اسم العامل ورقم جوال صحيحاً وكلمة مرور من 12 حرفاً على الأقل');
+        normalized == null) {
+      message(context, 'أدخل اسم العامل ورقم جوال صحيحًا');
+      return;
+    }
+    final error = newPasswordError(password.text);
+    if (error != null) {
+      message(context, error);
       return;
     }
     setState(() => saving = true);
@@ -1313,6 +1372,8 @@ class _WorkersScreenState extends State<WorkersScreen> {
             const SizedBox(height: 12),
             TextField(controller: password, obscureText: true,
               decoration: const InputDecoration(labelText: 'كلمة مرور العامل · 12 حرفاً أو أكثر')),
+            const SizedBox(height: 6),
+            const Text(passwordRules, style: TextStyle(fontSize: 12)),
             const SizedBox(height: 12),
             BusyButton(label: 'إضافة عامل', busy: saving, onPressed: add),
           ],
@@ -1724,9 +1785,7 @@ class _PasswordScreenState extends State<PasswordScreen> {
                       decoration: InputDecoration(labelText: e.$2),
                       validator: (v) {
                         if (v == null || v.isEmpty) return 'هذا الحقل مطلوب';
-                        if (e.$1 == next && v.length < 12) {
-                          return 'استخدم 12 حرفاً على الأقل';
-                        }
+                        if (e.$1 == next) return newPasswordError(v);
                         if (e.$1 == again && v != next.text) {
                           return 'كلمتا المرور غير متطابقتين';
                         }
@@ -1735,7 +1794,7 @@ class _PasswordScreenState extends State<PasswordScreen> {
                     ),
                   ),
                 const Text(
-                  'بعد التغيير ستسجّل الدخول مجدداً على جميع الأجهزة.',
+                  '$passwordRules\nبعد التغيير ستسجّل الدخول مجدداً على جميع الأجهزة.',
                   style: TextStyle(color: muted),
                 ),
                 const SizedBox(height: 18),
@@ -1894,7 +1953,7 @@ class _BackupScreenState extends State<BackupScreen> {
                       onPressed: () async {
                         setState(() => exporting = true);
                         try {
-                          final data = await session.api.get('/api/backup/export');
+                          final data = await session.api.downloadArchive();
                           if (context.mounted) await Exports.backup(data, context);
                         } catch (e) {
                           if (context.mounted) message(context, e);

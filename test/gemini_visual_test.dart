@@ -13,6 +13,7 @@ import 'package:deenbook/features/sync_center.dart';
 import 'package:deenbook/ui/theme.dart';
 
 import 'support/fakes.dart';
+import 'support/network_frames.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -159,7 +160,7 @@ void main() {
             ].contains(e.key),
           ),
         );
-        await t.pumpAndSettle();
+        await pumpNetwork(t);
         expect(t.takeException(), isNull);
         if (w == 390) {
           await expectLater(
@@ -168,7 +169,7 @@ void main() {
           );
         }
         await t.pumpWidget(const SizedBox());
-        await t.pumpAndSettle();
+        await pumpNetwork(t);
       });
     }
   }
@@ -176,28 +177,28 @@ void main() {
     viewport(t, 390);
     final s = (await t.runAsync(fixture))!;
     await t.pumpWidget(DeenBookApp(session: s));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     await expectLater(
       find.byType(Scaffold).first,
       matchesGoldenFile('goldens/gemini-home.png'),
     );
     await t.tap(find.byTooltip('البروفايل'));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     await expectLater(
       find.byType(Scaffold).first,
       matchesGoldenFile('goldens/gemini-drawer.png'),
     );
     Navigator.of(t.element(find.byType(Drawer))).pop();
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     await t.tap(find.byTooltip('إضافة حركة'));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     await expectLater(
       find.byType(Navigator).first,
       matchesGoldenFile('goldens/gemini-quick.png'),
     );
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
   });
   testWidgets('long shop name and larger text on narrow phone', (t) async {
     viewport(t, 320);
@@ -213,17 +214,17 @@ void main() {
       const HistoryScreen(),
     ]) {
       await t.pumpWidget(wrap(s, e, scale: 1.3));
-      await t.pumpAndSettle();
+      await pumpNetwork(t);
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
     }
     await t.pumpWidget(DeenBookApp(session: s));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     await t.tap(find.byTooltip('البروفايل'));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
   });
 
   testWidgets(
@@ -232,7 +233,7 @@ void main() {
       viewport(t, 390);
       final s = (await t.runAsync(fixture))!;
       await t.pumpWidget(wrap(s, const AccountHelp()));
-      await t.pumpAndSettle();
+      await pumpNetwork(t);
       await t.enterText(
         find.widgetWithText(TextFormField, 'اسم صاحب المحل'),
         'مالك الاختبار',
@@ -246,10 +247,10 @@ void main() {
         '0599000001',
       );
       t.testTextInput.hide();
-      await t.pumpAndSettle();
+      await pumpNetwork(t);
       await t.ensureVisible(find.text('متابعة ←'));
       await t.tap(find.text('متابعة ←'));
-      await t.pumpAndSettle();
+      await pumpNetwork(t);
       await expectLater(
         find.byType(Scaffold).last,
         matchesGoldenFile('goldens/gemini-registration-plans.png'),
@@ -257,11 +258,11 @@ void main() {
       await t.tap(find.text('شهر واحد'));
       await t.ensureVisible(find.text('متابعة ←'));
       await t.tap(find.text('متابعة ←'));
-      await t.pumpAndSettle();
+      await pumpNetwork(t);
       expect(find.text('شهر واحد · 60 ₪'), findsOneWidget);
       await t.ensureVisible(find.text('عرض طلب الاشتراك'));
       await t.tap(find.text('عرض طلب الاشتراك'));
-      await t.pumpAndSettle();
+      await pumpNetwork(t);
       expect(find.text('لم يُرسل الطلب'), findsOneWidget);
       expect(find.textContaining('بقيمة 60 شيكل'), findsOneWidget);
       expect(t.takeException(), isNull);
@@ -285,11 +286,11 @@ void main() {
         scale: 1.3,
       ),
     );
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     expect(t.takeException(), isNull);
     t.view.viewInsets = const FakeViewPadding(bottom: 280);
     addTearDown(t.view.resetViewInsets);
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     expect(t.takeException(), isNull);
     final button = find.text('تأكيد وحفظ المشتريات في دفتر دين ✓');
     expect(t.getBottomRight(button).dy, lessThanOrEqualTo(564));

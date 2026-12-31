@@ -35,7 +35,8 @@ String? loginPhoneError(String? input) {
 }
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, this.resume = false});
+  final bool resume;
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
@@ -59,7 +60,13 @@ class _LoginScreenState extends State<LoginScreen> {
       error = null;
     });
     try {
-      await Scope.of(context).login(phoneNumber(phone.text)!, password.text);
+      final session = Scope.of(context);
+      if (widget.resume) {
+        await session.resumeLogin(phoneNumber(phone.text)!,password.text);
+        if (mounted) Navigator.of(context).pop();
+      } else {
+        await session.login(phoneNumber(phone.text)!, password.text);
+      }
     } catch (e) {
       if (mounted) setState(() => error = '$e');
     } finally {
@@ -78,7 +85,9 @@ class _LoginScreenState extends State<LoginScreen> {
               padding: const EdgeInsets.all(20),
               children: [
                 Text(
-                  'دخول المالك والعاملين — دفتر دين',
+                  widget.resume
+                      ? 'أعد الدخول بحسابك نفسه لإرسال الحركات المحفوظة'
+                      : 'دخول المالك والعاملين — دفتر دين',
                   style: appText(12, color: orange, weight: FontWeight.w800),
                 ),
                 const SizedBox(height: 8),
@@ -175,7 +184,10 @@ class _LoginScreenState extends State<LoginScreen> {
                           busy: busy,
                         ),
                         const SizedBox(height: 20),
-                        TextButton(
+                        if (widget.resume)
+                          TextButton(onPressed: busy ? null : () => Navigator.pop(context),
+                              child: const Text('الرجوع دون تغيير الحساب'))
+                        else TextButton(
                           onPressed: () => open(context, const AccountHelp()),
                           child: Text.rich(
                             TextSpan(

@@ -1,0 +1,119 @@
+[
+  {
+    "partyId": "settled",
+    "serverBalance": 0,
+    "deviceBalance": 0,
+    "complete": true,
+    "entries": [],
+    "outbox": []
+  },
+  {
+    "partyId": "old-cache",
+    "serverBalance": 120,
+    "deviceBalance": 140,
+    "complete": true,
+    "entries": [
+      {
+        "partyId": "old-cache",
+        "operationId": "a",
+        "amount": 20,
+        "method": "Cash",
+        "occurredAt": "2026-11-01T12:00:00Z",
+        "kind": "Debt"
+      }
+    ],
+    "outbox": []
+  },
+  {
+    "partyId": "waiting",
+    "serverBalance": 100,
+    "deviceBalance": 70,
+    "complete": true,
+    "entries": [],
+    "outbox": [
+      {
+        "body": {
+          "partyId": "waiting",
+          "operationId": "b",
+          "amount": 30,
+          "method": "Cash",
+          "occurredAt": "2026-11-01T12:00:00Z",
+          "kind": "Payment"
+        }
+      }
+    ]
+  },
+  {
+    "partyId": "lost-reply",
+    "serverBalance": 70,
+    "deviceBalance": 70,
+    "complete": true,
+    "entries": [
+      {
+        "partyId": "lost-reply",
+        "operationId": "c",
+        "amount": 30,
+        "method": "Cash",
+        "occurredAt": "2026-11-01T12:00:00Z",
+        "kind": "Payment"
+      }
+    ],
+    "outbox": [
+      {
+        "body": {
+          "partyId": "lost-reply",
+          "operationId": "c",
+          "amount": 30,
+          "method": "Cash",
+          "occurredAt": "2026-11-01T12:00:00Z",
+          "kind": "Payment"
+        }
+      }
+    ]
+  },
+  {
+    "partyId": "rejected",
+    "serverBalance": 100,
+    "deviceBalance": 100,
+    "complete": true,
+    "entries": [],
+    "outbox": [
+      {
+        "blocked": true,
+        "body": {
+          "partyId": "rejected",
+          "operationId": "d",
+          "amount": 50,
+          "method": "Cash",
+          "occurredAt": "2026-11-01T12:00:00Z",
+          "kind": "Payment"
+        }
+      }
+    ]
+  },
+  {
+    "partyId": "review",
+    "serverBalance": 40,
+    "deviceBalance": 40,
+    "complete": true,
+    "entries": [
+      {
+        "partyId": "review",
+        "operationId": "one",
+        "amount": 30,
+        "method": "Cash",
+        "occurredAt": "2026-11-01T12:00:00Z",
+        "kind": "Payment"
+      },
+      {
+        "partyId": "review",
+        "operationId": "two",
+        "amount": 30,
+        "method": "Cash",
+        "occurredAt": "2026-11-01T12:00:00Z",
+        "kind": "Payment"
+      }
+    ],
+    "outbox": []
+  }
+]

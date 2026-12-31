@@ -11,6 +11,7 @@ import 'package:deenbook/features/invoice_items.dart';
 import 'package:deenbook/features/transaction.dart';
 import 'package:deenbook/ui/theme.dart';
 import 'support/fakes.dart';
+import 'support/network_frames.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -51,9 +52,9 @@ void main() {
 
   Future<void> tap(WidgetTester t, String label) async {
     t.testTextInput.hide();
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     await t.ensureVisible(find.text(label));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     if (label.startsWith('تأكيد وحفظ')) {
       await t.runAsync(() async {
         await t.tap(find.text(label));
@@ -62,7 +63,7 @@ void main() {
     } else {
       await t.tap(find.text(label));
     }
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
   }
 
   Future<void> enter(WidgetTester t, String label, String value) => t.enterText(
@@ -88,7 +89,7 @@ void main() {
       ),
     ))!;
     await t.pumpWidget(wrap(s, const PartyForm(supplier: false)));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     await enter(t, 'الاسم', 'خالد أحمد');
     await enter(t, 'رقم إضافي (اختياري)', '0569000000');
     await enter(t, 'صاحب الرقم / صلة القرابة (اختياري)', 'الأخ');
@@ -122,7 +123,7 @@ void main() {
       await t.pumpWidget(
         wrap(s, TransactionScreen(kind: 'Payment', party: party())),
       );
-      await t.pumpAndSettle();
+      await pumpNetwork(t);
       await enter(t, 'المبلغ — شيكل', '100');
       await tap(t, 'تحويل بنكي');
       await tap(t, 'الحوالة لم تصل بعد');
@@ -158,7 +159,7 @@ void main() {
         ),
       ))!;
       await t.pumpWidget(wrap(s, TransactionScreen(party: party())));
-      await t.pumpAndSettle();
+      await pumpNetwork(t);
       await enter(t, 'المبلغ — شيكل', '100');
       await tap(t, 'دفعة مع المشتريات (اختياري)');
       expect(find.text('الخصم — شيكل'), findsNothing);
@@ -170,7 +171,7 @@ void main() {
         isEmpty,
       );
       await t.enterText(find.byKey(const Key('customer-debt-paid-now')), '90');
-      await t.pumpAndSettle();
+      await pumpNetwork(t);
       await tap(t, 'حاسبة الفكّة السريعة (تسجيل الباقي رصيد)');
       await enter(t, 'المبلغ المسلّم نقداً (اختياري)', '100');
       await tap(t, 'احتساب الباقي رصيداً للزبون');
@@ -198,7 +199,7 @@ void main() {
       ),
     ))!;
     await t.pumpWidget(wrap(s, TransactionScreen(party: party())));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     await enter(t, 'المبلغ — شيكل', '100');
     await tap(t, 'دفعة مع المشتريات (اختياري)');
     expect(
@@ -234,14 +235,14 @@ void main() {
         ),
       ),
     );
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     await t.tap(find.byTooltip('ترتيب حسب'));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     expect(find.text('الأقل رصيداً'), findsOneWidget);
     await tap(t, 'آخر حركة');
     expect(lastSort, 'recent');
     await t.drag(find.byType(ListView), const Offset(0, 800));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     expect(t.takeException(), isNull);
   });
   testWidgets(
@@ -265,12 +266,12 @@ void main() {
           ),
         ),
       );
-      await t.pumpAndSettle();
+      await pumpNetwork(t);
       await t.enterText(
         find.widgetWithText(TextField, 'أو احسب الكمية من مبلغ — شيكل'),
         '31.25',
       );
-      await t.pumpAndSettle();
+      await pumpNetwork(t);
       expect(find.text('الإجمالي الفعلي: 31.25 ₪'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
@@ -291,7 +292,7 @@ void main() {
       ),
     ))!;
     await t.pumpWidget(wrap(s, TransactionScreen(party: party())));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
 
     expect(find.byKey(const Key('debt-description-microphone')),
         findsOneWidget);
@@ -333,7 +334,7 @@ void main() {
       ),
     ))!;
     await t.pumpWidget(wrap(s, const TransactionScreen(kind: 'Payment')));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
 
     // The customer-only payment form contains no supplier toggle and no
     // navigation into the customer catalog to pick a customer.
@@ -351,12 +352,12 @@ void main() {
 
     await t.tap(find.byKey(const Key('transaction-party-search')));
     await t.pump(const Duration(milliseconds: 240));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     await t.enterText(find.byKey(const Key('transaction-party-search')), 'أحمد');
     await t.pump(const Duration(milliseconds: 240));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     await t.tap(find.byKey(const ValueKey('party-option-customer-1')));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     expect(find.textContaining('تم اختيار الزبون'), findsOneWidget);
     expect(find.byType(Navigator), findsOneWidget);
 
@@ -398,7 +399,7 @@ void main() {
       },
     )))!;
     await t.pumpWidget(wrap(s, TransactionScreen(kind: 'Payment', party: party())));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     expect(find.text('اسم صاحب الحوالة (اختياري)'), findsNothing);
     await enter(t, 'المبلغ — شيكل', '10');
     await tap(t, 'جوال باي');
@@ -421,7 +422,7 @@ void main() {
     final s = (await t.runAsync(() => fakeSession()))!;
     await t.pumpWidget(wrap(s, TransactionScreen(
       kind: 'Payment', supplier: true, party: party(supplier: true))));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     expect(find.text('سداد دفعة لمورد'), findsOneWidget);
     expect(find.byKey(const Key('payment-description-microphone')), findsNothing);
     expect(find.byTooltip('تغيير التاريخ'), findsOneWidget);
@@ -447,7 +448,7 @@ void main() {
     ))!;
     expect(s.ledgerV2, isFalse);
     await t.pumpWidget(wrap(s, TransactionScreen(party: party())));
-    await t.pumpAndSettle();
+    await pumpNetwork(t);
     expect(find.text('من الأصناف'), findsNothing);
     await enter(t, 'المبلغ — شيكل', '10');
     await tap(t, 'تأكيد وحفظ المشتريات في دفتر دين ✓');
@@ -488,7 +489,7 @@ void main() {
         ),
       ))!;
       await t.pumpWidget(wrap(s, const TransactionScreen()));
-      await t.pumpAndSettle();
+      await pumpNetwork(t);
       await tap(t, 'إعادة محاولة حفظ نفس الحركة');
       expect(posted, isFalse);
       expect(store.values['pending.shop-1'], isNotNull);

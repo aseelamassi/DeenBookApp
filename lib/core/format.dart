@@ -1,4 +1,5 @@
 import 'package:intl/intl.dart';
+import 'financial.dart';
 
 String digits(String s) {
   const arabic = '٠١٢٣٤٥٦٧٨٩', persian = '۰۱۲۳۴۵۶۷۸۹';
@@ -71,12 +72,12 @@ const kinds = {
   'Payment': 'دفعة',
   'Return': 'مرتجع',
 };
-String customerBalanceStatus(num balance) => balance < 0
+String customerBalanceStatus(num balance) => amountCents(balance) < 0
     ? 'له رصيد'
-    : balance > 0 ? 'عليه دين' : 'خالص';
+    : amountCents(balance) > 0 ? 'عليه دين' : 'خالص';
 
 String balanceLabel(Map<String, dynamic> p) {
-  final balance = (p['balance'] as num?) ?? 0;
+  final balance = amountCents(p['balance']);
   if (balance == 0) return 'الحساب مسدّد';
   if (p['kind'] == 'Supplier') {
     return balance > 0 ? 'مستحق للمورد' : 'رصيد لدى المورد';

@@ -514,7 +514,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         fetched += (response['items'] as List).length;
         entries.addAll(
           (response['items'] as List).map((e) => Map<String, dynamic>.from(e))
-              .where((e) => e['voidedAt'] == null),
+              .where(isRecordedEntry),
         );
         if (fetched >= (response['total'] as int) ||
             (response['items'] as List).isEmpty) {
@@ -578,7 +578,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       Json shareOverview;
       if (selectedParty != null) {
         final response = await accountHistory(selectedParty!, query);
-        shareOverview = historyTotals((response['items'] as List).whereType<Map>().where((e)=>e['offlinePending']!=true).map((e)=>Map<String,dynamic>.from(e)).toList(),supplier:partyKind=='Supplier');
+        shareOverview = historyTotals((response['items'] as List).whereType<Map>().where(isRecordedEntry).map((e)=>Map<String,dynamic>.from(e)).toList(),supplier:partyKind=='Supplier');
       } else {
         final entries = <Json>[];
         var pageNumber = 1;
@@ -599,7 +599,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               .toList();
           fetched += pageEntries.length;
           totalEntries = (response['total'] as num? ?? fetched).toInt();
-          entries.addAll(pageEntries.where((e) => e['voidedAt'] == null && e['offlinePending'] != true));
+          entries.addAll(pageEntries.where(isRecordedEntry));
           if (fetched >= totalEntries || pageEntries.isEmpty) break;
         }
         shareOverview = historyTotals(
@@ -619,7 +619,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         // Cached/projected current balances are not authoritative.
       } else if (selectedParty != null) {
         final card = await session.api.get('/api/parties/${selectedParty!['id']}');
-        currentBalance = card['balance'] as num?;
+        currentBalance = (card['confirmedBalance'] ?? card['balance']) as num?;
         if (currentBalance == null) {
           throw StateError('تعذر قراءة الرصيد الحالي للحساب. أعد المحاولة.');
         }

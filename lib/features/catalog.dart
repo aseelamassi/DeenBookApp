@@ -20,6 +20,12 @@ import '../core/weight_pricing.dart';
 import '../core/voice_command.dart';
 import 'transaction.dart';
 
+Widget _projectedBalanceNotice(Map party) => Surface(
+  color: paleOrange,
+  child: Text('آخر رصيد مؤكد من الخادم هو ${money(party['confirmedBalance'])}. '
+      'الرصيد المعروض تقديري حتى تتم المزامنة. تشمل الإجماليات والكشوف المشتركة الحركات المؤكدة فقط.'),
+);
+
 class CatalogScreen extends StatefulWidget {
   const CatalogScreen({
     super.key,
@@ -37,6 +43,10 @@ class CatalogScreen extends StatefulWidget {
 class _CatalogScreenState extends State<CatalogScreen> {
   final search = TextEditingController();
   final _searchFocus = FocusNode();
+  final _scroll = ScrollController();
+  (String, String, String, String?, String?)? _loadedQuery;
+  (String, String, String, String?, String?) get _query =>
+      (widget.mode, search.text.trim(), sort, filter, category);
 
   // Android can hide the keyboard while the TextField remains focused.
   // When it is tapped again, make the next character append to the query
@@ -110,42 +120,65 @@ class _CatalogScreenState extends State<CatalogScreen> {
     debounce?.cancel();
     _searchFocus.removeListener(_onSearchFocusChanged);
     _searchFocus.dispose();
+    _scroll.dispose();
     search.dispose();
     super.dispose();
   }
 
   Future<void> load({bool more = false, bool background = false}) async {
     final id = ++request;
-    final nextPage = more ? page + 1 : 1;
+    final query = _query;
+    final sameQuery = _loadedQuery == query;
+    final append = more && sameQuery;
+    final firstPage = append ? page + 1 : 1;
+    final lastPage = append ? firstPage : sameQuery && page > 1 ? page : 1;
     _loading = true;
     _refreshQueued = false;
-    if (!background) {
+    if (!sameQuery && _scroll.hasClients) _scroll.jumpTo(0);
+    if (!background || !sameQuery) {
       setState(() {
         busy = true;
         error = null;
-        if (!more) {
+        if (!sameQuery) {
           rows = [];
           page = 0;
+          total = 0;
+          _loadedQuery = null;
         }
       });
     }
     try {
       final session = Scope.of(context);
       final api = session.api;
-      final data = await api.get(
-        '/api/${widget.mode}',
-        query: {
-          'search': search.text.trim(),
-          'sort': sort,
-          if (filter != null) 'filter': filter,
-          if (category != null) 'category': category,
-          'page': nextPage,
-          'size': 30,
-        },
-      );
-      if (!mounted || id != request) return;
+      final result = <Json>[if (append) ...rows];
+      final seen = result.map((r) => r['id']).toSet();
+      var count = 0;
+      var loadedPage = firstPage;
+      // Replace the whole visible window at once. Keep existing rows on
+      // failure and ignore stale pages returned after a search or filter change.
+      for (var n = firstPage; n <= lastPage; n++) {
+        final data = await api.get(
+          '/api/${widget.mode}',
+          query: {
+            'search': query.$2, 'sort': query.$3,
+            if (filter != null) 'filter': filter,
+            if (category != null) 'category': category,
+            'page': n, 'size': 30,
+          },
+        );
+        if (!mounted || id != request || query != _query) return;
+        count = (data['total'] as num).toInt();
+        loadedPage = n;
+        final items = data['items'] as List;
+        for (final item in items.whereType<Map>()) {
+          if (item['id'] == null || seen.add(item['id'])) {
+            result.add(Map<String, dynamic>.from(item));
+          }
+        }
+        if (items.isEmpty || n * 30 >= count) break;
+      }
       Json? stats = overview;
-      if (session.ledgerV2 && !more) {
+      if (session.ledgerV2 && !append) {
         stats = products
             ? {
                 'categories': (await api.get(
@@ -154,19 +187,17 @@ class _CatalogScreenState extends State<CatalogScreen> {
               }
             : await api.get('/api/${widget.mode}/overview');
       }
-      if (!mounted || id != request) return;
+      if (!mounted || id != request || query != _query) return;
       setState(() {
-        rows = [
-          if (more) ...rows,
-          ...(data['items'] as List).map((e) => Map<String, dynamic>.from(e)),
-        ];
-        total = data['total'];
-        page = nextPage;
+        _loadedQuery = query;
+        rows = result;
+        total = count;
+        page = loadedPage;
         overview = stats;
         error = null;
       });
     } catch (e) {
-      if (mounted && id == request && (!background || page == 0)) {
+      if (mounted && id == request && query == _query && (!background || page == 0)) {
         setState(() => error = '$e');
       }
     } finally {
@@ -594,6 +625,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
       onRefresh: load,
       child: Width(
         child: ListView(
+          controller: _scroll,
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
           children: [
@@ -1065,7 +1097,7 @@ class _PartyFormState extends State<PartyForm> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Text(
-                    'الرقم المحلي يُحفظ بمقدمة +970 تلقائيًا. ولرقم +972 اكتبي المقدمة الدولية.',
+                    'الرقم المحلي يُحفظ بمقدمة +970 تلقائيًا. ولرقم +972 اكتب المقدمة الدولية.',
                     style: appText(11, color: secondaryText),
                   ),
                 ),
@@ -1261,6 +1293,7 @@ class _SupplierDetailState extends State<SupplierDetail> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (statement['unconfirmedParty'] != true && supplier['confirmedBalance'] != null) _projectedBalanceNotice(supplier),
               if (statement['offlinePartial'] == true)
                 Surface(
                   color: paleOrange,
@@ -1426,10 +1459,20 @@ class _PartyDetailState extends State<PartyDetail> {
     future ??= load();
   }
 
-  Future<Json> load() => Scope.of(context).api.get(
-    '/api/parties/${widget.id}/statement',
-    query: range == null ? null : period(range!.start, range!.end),
-  );
+  Future<Json> load() async {
+    final api = Scope.of(context).api;
+    final selected = range;
+    final path = '/api/parties/${widget.id}';
+    final statement = await api.get(
+      '$path/statement',
+      query: selected == null ? null : period(selected.start, selected.end),
+    );
+    if (selected == null) return statement;
+    // A date-limited statement carries the closing balance at the cut-off.
+    // Use today's card for new payments and credit-limit decisions.
+    final current = await api.get(path);
+    return {...statement, 'party': current, 'currentBalance': current['balance']};
+  }
   void refresh() => setState(() {
     future = load();
   });
@@ -1551,7 +1594,9 @@ class _PartyDetailState extends State<PartyDetail> {
                 child: ListView(
                   padding: const EdgeInsets.all(20),
                   children: [
-                    if (data!['offlinePartial'] == true)
+                    if (data!['unconfirmedParty'] != true && data['party']['confirmedBalance'] != null)
+                      _projectedBalanceNotice(data['party'] as Map),
+                    if (data['offlinePartial'] == true)
                       Surface(
                         color: paleOrange,
                         child: const Text('هذا كشف محلي جزئي؛ يلزم الإنترنت لاسترجاع باقي الحركات القديمة.'),

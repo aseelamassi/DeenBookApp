@@ -1,0 +1,63 @@
+[
+  {
+    "partyId": "settled",
+    "expectedBalance": 0.0,
+    "difference": 0.0,
+    "flags": [
+      "matched"
+    ],
+    "manualReview": []
+  },
+  {
+    "partyId": "old-cache",
+    "expectedBalance": 120.0,
+    "difference": 20.0,
+    "flags": [
+      "balance_mismatch"
+    ],
+    "manualReview": []
+  },
+  {
+    "partyId": "waiting",
+    "expectedBalance": 70.0,
+    "difference": 0.0,
+    "flags": [
+      "pending_balance"
+    ],
+    "manualReview": []
+  },
+  {
+    "partyId": "lost-reply",
+    "expectedBalance": 70.0,
+    "difference": 0.0,
+    "flags": [
+      "recorded_still_queued"
+    ],
+    "manualReview": []
+  },
+  {
+    "partyId": "rejected",
+    "expectedBalance": 100.0,
+    "difference": 0.0,
+    "flags": [
+      "rejected"
+    ],
+    "manualReview": []
+  },
+  {
+    "partyId": "review",
+    "expectedBalance": 40.0,
+    "difference": 0.0,
+    "flags": [
+      "review_distinct_payments"
+    ],
+    "manualReview": [
+      {
+        "operationIds": [
+          "one",
+          "two"
+        ]
+      }
+    ]
+  }
+]

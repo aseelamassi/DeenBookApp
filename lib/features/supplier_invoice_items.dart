@@ -96,7 +96,7 @@ class _SupplierInvoiceItemsState extends State<SupplierInvoiceItems> {
           const SizedBox(height: 4),
           Text(
             'أدخل أصناف الفاتورة يدويًا. هذه الصفحة مستقلة عن قائمة أصناف المحل، وأسعارها أسعار جملة للمورد فقط.',
-            style: appText(10, color: secondaryText),
+            style: appText(10, color: context.deen.secondary),
           ),
           const SizedBox(height: 10),
           Text('إضافة سريعة من الأصناف المتكررة (اختصار للإدراج):',
@@ -152,12 +152,12 @@ class _SupplierInvoiceItemsState extends State<SupplierInvoiceItems> {
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: const Color(0xFFF7F8FB),
+              color: context.deen.inset,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
               'لن تتم إضافة هذه الأصناف إلى قائمة أصناف المحل من هذه الصفحة. تُحفظ فقط داخل فاتورة المورد وتظهر بالتفصيل في سجل المورد.',
-              style: appText(10, color: secondaryText),
+              style: appText(10, color: context.deen.secondary),
             ),
           ),
         ],
@@ -290,9 +290,9 @@ class _SupplierLineCardState extends State<_SupplierLineCard> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8F9FD),
+        color: context.deen.inset,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: lineColor),
+        border: Border.all(color: context.deen.edge),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -312,7 +312,7 @@ class _SupplierLineCardState extends State<_SupplierLineCard> {
               IconButton(
                 tooltip: 'حذف الصنف',
                 onPressed: widget.onDelete,
-                icon: const Icon(Icons.close, color: Color(0xFFC24154)),
+                icon: Icon(Icons.close, color: context.deen.danger),
               ),
             ],
           ),
@@ -427,7 +427,7 @@ class _SupplierLineCardState extends State<_SupplierLineCard> {
                       alignment: Alignment.center,
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 8),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFFF1E5),
+                        color: context.deen.peach,
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: FittedBox(
@@ -435,7 +435,7 @@ class _SupplierLineCardState extends State<_SupplierLineCard> {
                         child: Text(
                           money(line.total / 100),
                           maxLines: 1,
-                          style: appText(13, weight: FontWeight.w900, color: orange),
+                          style: appText(13, weight: FontWeight.w900, color: context.deen.warm),
                         ),
                       ),
                     ),
@@ -494,12 +494,12 @@ class _SupplierLineCardState extends State<_SupplierLineCard> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE9F8EE),
+                  color: context.deen.mint,
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
                   pieceCost == null ? 'أدخل السعر والعدد' : 'تكلفة العبوة: $pieceCost',
-                  style: appText(11, color: green, weight: FontWeight.w900),
+                  style: appText(11, color: context.deen.success, weight: FontWeight.w900),
                 ),
               ),
             ),

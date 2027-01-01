@@ -58,7 +58,7 @@ class TechnicalSupportScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Icon(Icons.support_agent_outlined, size: 48, color: navy),
+                Icon(Icons.support_agent_outlined, size: 48, color: context.deen.primary),
                 const SizedBox(height: 10),
                 Text(
                   'تواصل مع الدعم الفني',
@@ -69,17 +69,17 @@ class TechnicalSupportScreen extends StatelessWidget {
                 Text(
                   'للمساعدة في استخدام تطبيق دفتر دين أو الإبلاغ عن مشكلة.',
                   textAlign: TextAlign.center,
-                  style: appText(12, color: secondaryText),
+                  style: appText(12, color: context.deen.secondary),
                 ),
                 const Divider(height: 30),
-                Text('مسؤول الدعم الفني', style: appText(11, color: secondaryText)),
+                Text('مسؤول الدعم الفني', style: appText(11, color: context.deen.secondary)),
                 const SizedBox(height: 4),
                 Text(
                   technicalSupportName,
                   style: appText(17, weight: FontWeight.w900),
                 ),
                 const SizedBox(height: 12),
-                Text('رقم الجوال وواتساب', style: appText(11, color: secondaryText)),
+                Text('رقم الجوال وواتساب', style: appText(11, color: context.deen.secondary)),
                 const SizedBox(height: 4),
                 Row(
                   children: [
@@ -113,7 +113,7 @@ class TechnicalSupportScreen extends StatelessWidget {
                 Text(
                   'يتم فتح تطبيق الاتصال أو واتساب على جهازك؛ الرسالة لا تُرسل تلقائيًا.',
                   textAlign: TextAlign.center,
-                  style: appText(10, color: muted),
+                  style: appText(10, color: context.deen.muted),
                 ),
               ],
             ),

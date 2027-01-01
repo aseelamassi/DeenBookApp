@@ -1,3 +1,4 @@
+import '../ui/theme.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -194,7 +195,7 @@ class _InvoiceItemsState extends State<InvoiceItems> {
             Container(
               constraints: const BoxConstraints(maxHeight: 176),
               decoration: BoxDecoration(
-                color: const Color(0xFFF6F7FB),
+                color: context.deen.inset,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: ListView.builder(
@@ -376,7 +377,7 @@ class _WeightCalculatorDialogState extends State<WeightCalculatorDialog> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: const Color(0xFFE8F6EC),
+                color: context.deen.mint,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
@@ -391,7 +392,7 @@ class _WeightCalculatorDialogState extends State<WeightCalculatorDialog> {
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
                   calculation.error!,
-                  style: const TextStyle(color: Colors.red, fontSize: 12),
+                  style: TextStyle(color: context.deen.danger, fontSize: 12),
                 ),
               ),
             if (calculation.canSubmit && requested != null && requested != total)

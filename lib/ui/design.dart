@@ -1,26 +1,26 @@
 import 'package:flutter/material.dart';
 
 import 'theme.dart';
+import 'appearance.dart';
 
 class SoftTag extends StatelessWidget {
-  const SoftTag(
-    this.text, {
-    super.key,
-    this.color = navy,
-    this.background = lavender,
-  });
+  const SoftTag(this.text, {super.key, this.color, this.background});
   final String text;
-  final Color color, background;
+  final Color? color, background;
   @override
   Widget build(BuildContext c) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
     decoration: BoxDecoration(
-      color: background,
+      color: background ?? c.deen.soft,
       borderRadius: BorderRadius.circular(8),
     ),
     child: Text(
       text,
-      style: appText(10, weight: FontWeight.w800, color: color),
+      style: appText(
+        10,
+        weight: FontWeight.w800,
+        color: color ?? c.deen.primary,
+      ),
     ),
   );
 }
@@ -30,60 +30,71 @@ class DesignButton extends StatelessWidget {
     this.label, {
     super.key,
     required this.onTap,
-    this.background = lavender,
-    this.foreground = navy,
+    this.background,
+    this.foreground,
     this.icon,
-    this.height = 44,
+    this.height = 48,
     this.border = false,
   });
   final String label;
   final VoidCallback? onTap;
-  final Color background, foreground;
+  final Color? background, foreground;
   final IconData? icon;
   final double height;
   final bool border;
   @override
-  Widget build(BuildContext c) => Material(
-    color: background,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-      side: border
-          ? const BorderSide(color: Color(0xFFD5DAF3))
-          : BorderSide.none,
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: height),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: 16, color: foreground),
-                const SizedBox(width: 6),
-              ],
-              Flexible(
-                child: Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: appText(
-                    12,
-                    weight: FontWeight.w800,
-                    color: onTap == null ? muted : foreground,
-                    height: 1.35,
+  Widget build(BuildContext c) {
+    final fg = foreground ?? c.deen.primary;
+    final small = height < 42;
+    return Material(
+      color: onTap == null ? c.deen.inset : background ?? c.deen.soft,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(small ? 11 : actionRadius),
+        side: border
+            ? BorderSide(color: small ? c.deen.edge : c.deen.outline)
+            : BorderSide.none,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: height),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: small ? 9 : 10,
+              vertical: small ? 5 : 8,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (icon != null) ...[
+                  Icon(
+                    icon,
+                    size: small ? 15 : 18,
+                    color: onTap == null ? c.deen.muted : fg,
+                  ),
+                  const SizedBox(width: 5),
+                ],
+                Flexible(
+                  child: Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: appText(
+                      small ? 11 : 13,
+                      weight: FontWeight.w800,
+                      color: onTap == null ? c.deen.muted : fg,
+                      height: 1.4,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class DesignChips<T> extends StatelessWidget {
@@ -106,9 +117,12 @@ class DesignChips<T> extends StatelessWidget {
               padding: const EdgeInsetsDirectional.only(end: 6),
               child: DesignButton(
                 e.value,
-                height: 32,
-                background: selected == e.key ? navy : Colors.white,
-                foreground: selected == e.key ? Colors.white : secondaryText,
+                height: 35,
+                border: selected != e.key,
+                background: selected == e.key ? c.deen.soft : c.deen.surface,
+                foreground: selected == e.key
+                    ? c.deen.primary
+                    : c.deen.secondary,
                 onTap: () => onSelected(e.key),
               ),
             ),
@@ -132,7 +146,7 @@ class Segments<T> extends StatelessWidget {
   Widget build(BuildContext c) => Container(
     padding: const EdgeInsets.all(4),
     decoration: BoxDecoration(
-      color: const Color(0xFFE8EDF2),
+      color: c.deen.inset,
       borderRadius: BorderRadius.circular(16),
     ),
     child: Row(
@@ -143,9 +157,11 @@ class Segments<T> extends StatelessWidget {
                 e.value,
                 height: 36,
                 background: selected == e.key
-                    ? Colors.white
+                    ? c.deen.surface
                     : Colors.transparent,
-                foreground: selected == e.key ? navy : secondaryText,
+                foreground: selected == e.key
+                    ? c.deen.primary
+                    : c.deen.secondary,
                 onTap: () => onSelected(e.key),
               ),
             ),
@@ -182,7 +198,7 @@ class BrandHeader extends StatelessWidget {
   final bool back;
   @override
   Widget build(BuildContext c) => Container(
-    color: Colors.white,
+    color: c.deen.surface,
     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
     child: Row(
       children: [
@@ -215,11 +231,16 @@ class BrandHeader extends StatelessWidget {
               Text('دفتر دين', style: appText(16, weight: FontWeight.w900)),
               Text(
                 'كل حساب إله مكان · دفتر محلك الإلكتروني',
-                style: appText(11, color: muted, weight: FontWeight.w600),
+                style: appText(
+                  11,
+                  color: c.deen.muted,
+                  weight: FontWeight.w600,
+                ),
               ),
             ],
           ),
         ),
+        const AppearancePicker(compact: true),
       ],
     ),
   );
@@ -235,7 +256,7 @@ class FormSheetScaffold extends StatelessWidget {
   final Widget body;
   @override
   Widget build(BuildContext c) => Scaffold(
-    backgroundColor: Colors.white,
+    backgroundColor: c.deen.surface,
     appBar: AppBar(
       automaticallyImplyLeading: false,
       title: Text(title, style: appText(18, weight: FontWeight.w900)),

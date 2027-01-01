@@ -87,18 +87,18 @@ class _LoginScreenState extends State<LoginScreen> {
                 Text(
                   widget.resume
                       ? 'أعد الدخول بحسابك نفسه لإرسال الحركات المحفوظة'
-                      : 'دخول المالك والعاملين — دفتر دين',
-                  style: appText(12, color: orange, weight: FontWeight.w800),
+                      : 'دخول المالك والعاملين',
+                  style: appText(12, color: context.deen.warm, weight: FontWeight.w800),
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'أهلاً برجعتك',
+                  'أهلًا بعودتك',
                   style: appText(24, weight: FontWeight.w900),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'سجّل دخولك وتابع حسابات محلك من مكان واحد.',
-                  style: appText(12, color: secondaryText),
+                  'أدخل رقم الجوال وكلمة المرور.',
+                  style: appText(12, color: context.deen.secondary),
                 ),
                 const SizedBox(height: 24),
                 AutofillGroup(
@@ -149,7 +149,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 hidden ? 'إظهار' : 'إخفاء',
                                 style: appText(
                                   11,
-                                  color: navy,
+                                  color: context.deen.primary,
                                   weight: FontWeight.w800,
                                 ),
                               ),
@@ -166,7 +166,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 open(context, const AccountHelp(reset: true)),
                             child: Text(
                               'نسيت كلمة المرور؟',
-                              style: appText(11, color: secondaryText),
+                              style: appText(11, color: context.deen.secondary),
                             ),
                           ),
                         ),
@@ -175,11 +175,11 @@ class _LoginScreenState extends State<LoginScreen> {
                             padding: const EdgeInsets.only(bottom: 16),
                             child: Text(
                               error!,
-                              style: const TextStyle(color: Colors.red),
+                              style: TextStyle(color: context.deen.danger),
                             ),
                           ),
                         BusyButton(
-                          label: 'تسجيل الدخول إلى دفتر دين',
+                          label: 'تسجيل الدخول',
                           onPressed: submit,
                           busy: busy,
                         ),
@@ -196,7 +196,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   text: 'محلك جديد معنا؟ ',
                                   style: appText(
                                     13,
-                                    color: navy,
+                                    color: context.deen.primary,
                                     weight: FontWeight.w700,
                                   ),
                                 ),
@@ -204,7 +204,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   text: 'إنشاء حساب للمحل',
                                   style: appText(
                                     14,
-                                    color: orange,
+                                    color: context.deen.warm,
                                     weight: FontWeight.w900,
                                   ).copyWith(decoration: TextDecoration.underline),
                                 ),
@@ -222,19 +222,19 @@ class _LoginScreenState extends State<LoginScreen> {
                 Text(
                   'تدخل إلى نفس حساب المحل وبياناته المحفوظة، من أي جهاز.',
                   textAlign: TextAlign.center,
-                  style: appText(11, color: muted),
+                  style: appText(11, color: context.deen.muted),
                 ),
               ],
             ),
           ),
           Container(
-            color: Colors.white,
+            color: context.deen.surface,
             width: double.infinity,
             padding: const EdgeInsets.all(14),
             child: Text(
               '● دفتر دين — حساب شخصي · دفتر مشترك للمحل',
               textAlign: TextAlign.center,
-              style: appText(10, color: secondaryText, weight: FontWeight.w700),
+              style: appText(10, color: context.deen.secondary, weight: FontWeight.w700),
             ),
           ),
         ],

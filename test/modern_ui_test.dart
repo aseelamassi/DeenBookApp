@@ -55,7 +55,7 @@ void main() {
     await pumpNetwork(t);
     await t.ensureVisible(find.text(label));
     await pumpNetwork(t);
-    if (label.startsWith('تأكيد وحفظ')) {
+    if (label.startsWith('حفظ ')) {
       await t.runAsync(() async {
         await t.tap(find.text(label));
         await Future<void>.delayed(const Duration(milliseconds: 30));
@@ -135,7 +135,7 @@ void main() {
         ),
       );
       expect(share.value, isFalse);
-      await tap(t, 'تأكيد وحفظ الدفعة في دفتر دين ✓');
+      await tap(t, 'حفظ الدفعة');
       expect(sent!['pendingConfirmation'], isTrue);
       expect(sent!['method'], 'Bank');
       expect(sent!['reference'], '');
@@ -172,18 +172,41 @@ void main() {
       );
       await t.enterText(find.byKey(const Key('customer-debt-paid-now')), '90');
       await pumpNetwork(t);
-      await tap(t, 'حاسبة الفكّة السريعة (تسجيل الباقي رصيد)');
-      await enter(t, 'المبلغ المسلّم نقداً (اختياري)', '100');
-      await tap(t, 'احتساب الباقي رصيداً للزبون');
-      await tap(t, 'تأكيد وحفظ المشتريات في دفتر دين ✓');
+      // Only standalone cash payments offer change. Debt uses the exact input.
+      expect(find.text('حساب الباقي للزبون'), findsNothing);
+      await tap(t, 'حفظ الدين');
       expect(sent!['amount'], 100);
       expect(sent!['discount'], 0);
       expect(sent!['invoiceNumber'], isNull);
-      expect(sent!['paidNow'], 100);
+      expect(sent!['paidNow'], 90);
       expect(sent!['operationId'], isNotEmpty);
       expect(t.takeException(), isNull);
     },
   );
+  testWidgets('only keeping the cash change credits the entire handed amount', (t) async {
+    size(t);
+    Json? sent;
+    final s=(await t.runAsync(()=>fakeSession(override:(r){
+      if(r.path!='/api/transactions'||r.method!='POST')return null;
+      sent=Map<String,dynamic>.from(r.data);
+      return response({...entry(),...sent!});
+    })))!;
+    await t.pumpWidget(wrap(s,TransactionScreen(party:party(),kind:'Payment')));
+    await pumpNetwork(t);
+    await enter(t,'المبلغ — شيكل','90');
+    await tap(t,'حساب الباقي للزبون');
+    await enter(t,'المبلغ المسلّم نقداً (اختياري)','100');
+    await pumpNetwork(t);
+    expect(find.text('الباقي: 10 ₪'),findsOneWidget);
+    expect(find.text('35.50 ₪',findRichText:true),findsOneWidget);
+    await tap(t,'أضف الباقي إلى رصيد الزبون');
+    expect(find.text('25.50 ₪',findRichText:true),findsOneWidget);
+    await tap(t,'حفظ الدفعة');
+    expect(sent!['amount'],100);
+    expect(sent!['kind'],'Payment');
+    expect(t.takeException(),isNull);
+  });
+
   testWidgets('customer debt saves without a payment when optional input is empty', (t) async {
     size(t);
     Json? sent;
@@ -207,7 +230,7 @@ void main() {
           .controller!.text,
       isEmpty,
     );
-    await tap(t, 'تأكيد وحفظ المشتريات في دفتر دين ✓');
+    await tap(t, 'حفظ الدين');
     expect(sent!['paidNow'], 0);
     expect(sent!['discount'], 0);
     expect(sent!['invoiceNumber'], isNull);
@@ -222,7 +245,7 @@ void main() {
       () => fakeSession(
         populated: true,
         override: (r) {
-          if (r.path == '/api/suppliers') lastSort = r.queryParameters['sort'];
+          if (r.path == '/api/suppliers' && r.queryParameters['size']==30) lastSort = r.queryParameters['sort'];
           return null;
         },
       ),
@@ -236,10 +259,11 @@ void main() {
       ),
     );
     await pumpNetwork(t);
-    await t.tap(find.byTooltip('ترتيب حسب'));
+    await t.tap(find.text('المزيد'));
     await pumpNetwork(t);
-    expect(find.text('الأقل رصيداً'), findsOneWidget);
+    expect(find.text('الأقل رصيدًا'), findsOneWidget);
     await tap(t, 'آخر حركة');
+    await tap(t, 'عرض النتائج');
     expect(lastSort, 'recent');
     await t.drag(find.byType(ListView), const Offset(0, 800));
     await pumpNetwork(t);
@@ -268,11 +292,11 @@ void main() {
       );
       await pumpNetwork(t);
       await t.enterText(
-        find.widgetWithText(TextField, 'أو احسب الكمية من مبلغ — شيكل'),
+        find.widgetWithText(TextField, 'أو احسب العدد من مبلغ — شيكل'),
         '31.25',
       );
       await pumpNetwork(t);
-      expect(find.text('الإجمالي الفعلي: 31.25 ₪'), findsOneWidget);
+      expect(find.text('الإجمالي: 31.25 ₪'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );
@@ -307,7 +331,7 @@ void main() {
       'علبة حليب',
     );
     final before = DateTime.now().toUtc();
-    await tap(t, 'تأكيد وحفظ المشتريات في دفتر دين ✓');
+    await tap(t, 'حفظ الدين');
     final after = DateTime.now().toUtc();
     expect(sent, isNotNull);
     expect(sent!['note'], 'علبة حليب');
@@ -359,6 +383,7 @@ void main() {
     await t.tap(find.byKey(const ValueKey('party-option-customer-1')));
     await pumpNetwork(t);
     expect(find.textContaining('تم اختيار الزبون'), findsOneWidget);
+    expect(t.widget<EditableText>(find.descendant(of:find.byKey(const Key('transaction-amount')),matching:find.byType(EditableText))).focusNode.hasFocus,isTrue);
     expect(find.byType(Navigator), findsOneWidget);
 
     await enter(t, 'المبلغ — شيكل', '25');
@@ -373,7 +398,7 @@ void main() {
       'دفعة من حوالة بنكية',
     );
     final before = DateTime.now().toUtc();
-    await tap(t, 'تأكيد وحفظ الدفعة في دفتر دين ✓');
+    await tap(t, 'حفظ الدفعة');
     final after = DateTime.now().toUtc();
     expect(sent!['partyId'], 'customer-1');
     expect(sent!['method'], 'Bank');
@@ -410,7 +435,7 @@ void main() {
     expect(find.text('اسم صاحب الحوالة (اختياري)'), findsNothing);
     await tap(t, 'بال باي');
     // The payer field is optional: saving without it must still succeed.
-    await tap(t, 'تأكيد وحفظ الدفعة في دفتر دين ✓');
+    await tap(t, 'حفظ الدفعة');
     expect(sent!['method'], 'PalPay');
     expect(sent!['reference'], '');
     expect(sent!['counterpartyName'], '');
@@ -423,9 +448,10 @@ void main() {
     await t.pumpWidget(wrap(s, TransactionScreen(
       kind: 'Payment', supplier: true, party: party(supplier: true))));
     await pumpNetwork(t);
-    expect(find.text('سداد دفعة لمورد'), findsOneWidget);
+    expect(find.text('دفع للمورد'), findsOneWidget);
     expect(find.byKey(const Key('payment-description-microphone')), findsNothing);
-    expect(find.byTooltip('تغيير التاريخ'), findsOneWidget);
+    expect(find.byTooltip('تغيير التاريخ'), findsNothing);
+    expect(find.textContaining('التاريخ والوقت تلقائيًا'),findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
@@ -451,7 +477,7 @@ void main() {
     await pumpNetwork(t);
     expect(find.text('من الأصناف'), findsNothing);
     await enter(t, 'المبلغ — شيكل', '10');
-    await tap(t, 'تأكيد وحفظ المشتريات في دفتر دين ✓');
+    await tap(t, 'حفظ الدين');
     for (final key in [
       'discount',
       'items',
@@ -468,7 +494,7 @@ void main() {
       size(t);
       var posted = false;
       final store = MemoryStorage();
-      store.values['pending.shop-1'] = jsonEncode({
+      store.values['pending.shop-1.owner-1'] = jsonEncode({
         ...entry(),
         'kind': 'Payment',
         'method': 'Bank',
@@ -492,7 +518,7 @@ void main() {
       await pumpNetwork(t);
       await tap(t, 'إعادة محاولة حفظ نفس الحركة');
       expect(posted, isFalse);
-      expect(store.values['pending.shop-1'], isNotNull);
+      expect(store.values['pending.shop-1.owner-1'], isNotNull);
       expect(find.textContaining('يحتاج الخادم إلى التحديث'), findsOneWidget);
       expect(t.takeException(), isNull);
     },

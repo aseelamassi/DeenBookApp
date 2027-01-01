@@ -16,23 +16,27 @@ class ReportExportGuard {
   }) => !loading && !exporting && error == null;
 
   static String pendingNotice(int count) =>
-      'تنبيه: هناك $count حركة محفوظة على الجهاز بانتظار المزامنة؛ '
-      'هذه الحركات غير مشمولة في هذا التقرير. الأرقام تخص بيانات الخادم فقط.';
+      'هناك $count حركة محفوظة على الجهاز بانتظار التأكيد. '
+      'هذه الحركات غير مشمولة في التقرير.';
 
   static Future<bool> confirmServerOnly(
     BuildContext context,
     Session session,
   ) async {
     if (session.isOffline) {
-      return confirm(context,'تصدير نسخة محلية غير مكتملة', 'سيتم تصدير البيانات المتزامنة المخزنة على الجهاز فقط. قد تكون ناقصة أو قديمة، ولا تشمل الطلبات المحلية غير المعتمدة. هل تريد المتابعة؟');
+      return confirm(
+        context,
+        'تصدير نسخة محلية غير مكتملة',
+        'ستشمل النسخة الحركات المؤكدة الموجودة على الجهاز فقط. قد تكون قديمة أو ناقصة. هل تريد المتابعة؟',
+      );
     }
     if (session.pendingFinancialSync == 0) return true;
     return confirm(
       context,
-      'تصدير بيانات الخادم فقط',
+      'تصدير الحركات المؤكدة فقط',
       '${pendingNotice(session.pendingFinancialSync)}\n\n'
-      'يمكنك المتابعة بطباعة أو مشاركة الحركات المتزامنة فقط، '
-      'أو الإلغاء ومزامنة الحركات أولاً.',
+          'هل تريد المتابعة بالحركات المؤكدة فقط؟ '
+          'يمكنك الإلغاء وإكمال المزامنة أولًا.',
     );
   }
 }

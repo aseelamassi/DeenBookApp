@@ -2,13 +2,15 @@ import 'format.dart';
 
 /// Search aliases are never written to the party card or used as login IDs.
 class PartySearch {
-  PartySearch(String query) : text = _name(query), number = _compact(query);
+  PartySearch(String query)
+    : text = normalizedName(query),
+      number = _compact(query);
   final String text;
   final String number;
 
   static final _alef = RegExp('[أإآٱ]');
   static final _spacing = RegExp(r'[\s().-]');
-  static String _name(String input) =>
+  static String normalizedName(String input) =>
       input.trim().toLowerCase().replaceAll(_alef, 'ا');
   static String _compact(String input) {
     final phone = digits(input).replaceAll(_spacing, '');
@@ -25,7 +27,7 @@ class PartySearch {
     return value.startsWith('5') ? '0$value' : value;
   }
 
-  bool _phone(String input) {
+  bool matchesPhone(String input) {
     if (number.isEmpty) return false;
     final stored = _compact(input);
     if (stored.contains(number)) return true;
@@ -43,8 +45,8 @@ class PartySearch {
 
   bool matches(Map party) =>
       text.isEmpty ||
-      _name('${party['name'] ?? ''}').contains(text) ||
-      _name('${party['nickname'] ?? ''}').contains(text) ||
-      _phone('${party['phone'] ?? ''}') ||
-      _phone('${party['alternatePhone'] ?? ''}');
+      normalizedName('${party['name'] ?? ''}').contains(text) ||
+      normalizedName('${party['nickname'] ?? ''}').contains(text) ||
+      matchesPhone('${party['phone'] ?? ''}') ||
+      matchesPhone('${party['alternatePhone'] ?? ''}');
 }

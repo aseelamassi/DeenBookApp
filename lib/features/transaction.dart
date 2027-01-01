@@ -11,7 +11,6 @@ import '../core/supplier_invoice_note.dart';
 import '../services/receipts.dart';
 import 'invoice_items.dart';
 import '../core/credit_limit.dart';
-import '../ui/credit_limit.dart';
 import 'supplier_invoice_items.dart';
 import '../core/session.dart';
 import '../core/storage.dart';
@@ -45,11 +44,8 @@ Future<void> quickAction(BuildContext context) async {
               ),
             ),
             for (final row in [
-              [('Debt', 'تسجيل دين زبون'), ('Payment', 'قبض دفعة زبون')],
-              [
-                ('Purchase', 'تسجيل فاتورة مورد'),
-                ('SupplierPayment', 'سداد دفعة لمورد'),
-              ],
+              [('Debt', 'تسجيل دين'), ('Payment', 'قبض دفعة')],
+              [('Purchase', 'فاتورة شراء'), ('SupplierPayment', 'دفع للمورد')],
               [('Customer', 'زبون جديد'), ('Product', 'صنف جديد')],
             ])
               Padding(
@@ -66,12 +62,12 @@ Future<void> quickAction(BuildContext context) async {
                               : Icons.add,
                           background:
                               row[i].$1 == 'Debt' || row[i].$1 == 'Purchase'
-                              ? paleOrange
-                              : lavender,
+                              ? context.deen.peach
+                              : context.deen.soft,
                           foreground:
                               row[i].$1 == 'Debt' || row[i].$1 == 'Purchase'
-                              ? orange
-                              : navy,
+                              ? context.deen.warm
+                              : context.deen.primary,
                           onTap: () => Navigator.pop(c, row[i].$1),
                         ),
                       ),
@@ -101,7 +97,9 @@ Future<void> quickAction(BuildContext context) async {
 
 String invoiceImageError(ImageSource source, String code) {
   final denied = code.contains('denied') || code.contains('restricted');
-  if (!denied) return 'تعذّر فتح الصورة. يمكنك استخدام طريقة أخرى أو حفظ الفاتورة دون صورة.';
+  if (!denied) {
+    return 'تعذّر فتح الصورة. يمكنك استخدام طريقة أخرى أو حفظ الفاتورة دون صورة.';
+  }
   final permission = source == ImageSource.camera ? 'الكاميرا' : 'الصور';
   return 'لم يُسمح بالوصول إلى $permission. يمكنك تغيير الإذن من الإعدادات أو حفظ الفاتورة دون صورة.';
 }
@@ -127,6 +125,8 @@ class TransactionScreen extends StatefulWidget {
 
 class _TransactionScreenState extends State<TransactionScreen> {
   final form = GlobalKey<FormState>();
+  final _amountFocus = FocusNode();
+  bool get _hasCredit => !supplier && (party?['balance'] as num? ?? 0) < 0;
   final total = TextEditingController(),
       paid = TextEditingController(),
       note = TextEditingController(),
@@ -155,25 +155,42 @@ class _TransactionScreenState extends State<TransactionScreen> {
       if (picked == null) return;
       final bytes = await picked.readAsBytes();
       if (bytes.isEmpty || bytes.length > 1024 * 1024) {
-        if (mounted) message(context, 'الصورة كبيرة. اختر صورة أصغر من 1 ميجابايت.');
+        if (mounted) {
+          message(context, 'الصورة كبيرة. اختر صورة أصغر من 1 ميجابايت.');
+        }
         return;
       }
       // Determine MIME from bytes, not a platform filename extension.
-      final jpeg = bytes.length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
-      final png = bytes.length >= 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
+      final jpeg =
+          bytes.length >= 3 &&
+          bytes[0] == 0xFF &&
+          bytes[1] == 0xD8 &&
+          bytes[2] == 0xFF;
+      final png =
+          bytes.length >= 8 &&
+          bytes[0] == 0x89 &&
+          bytes[1] == 0x50 &&
+          bytes[2] == 0x4E &&
+          bytes[3] == 0x47;
       if (!jpeg && !png) {
-        if (mounted) message(context, 'نوع الصورة غير مدعوم؛ استخدم JPG أو PNG.');
+        if (mounted) {
+          message(context, 'نوع الصورة غير مدعوم؛ استخدم JPG أو PNG.');
+        }
         return;
       }
-      if (mounted) setState(() {
-        invoicePhotoBase64 = base64Encode(bytes);
-        invoicePhotoContentType = jpeg ? 'image/jpeg' : 'image/png';
-      });
+      if (mounted) {
+        setState(() {
+          invoicePhotoBase64 = base64Encode(bytes);
+          invoicePhotoContentType = jpeg ? 'image/jpeg' : 'image/png';
+        });
+      }
     } on PlatformException catch (e) {
       if (!mounted) return;
       message(context, invoiceImageError(source, e.code));
     } catch (_) {
-      if (mounted) message(context, 'تعذّر اختيار الصورة. يمكنك حفظ الفاتورة دون صورة.');
+      if (mounted) {
+        message(context, 'تعذّر اختيار الصورة. يمكنك حفظ الفاتورة دون صورة.');
+      }
     } finally {
       if (mounted) setState(() => photoBusy = false);
     }
@@ -183,48 +200,86 @@ class _TransactionScreenState extends State<TransactionScreen> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('صورة الفاتورة الورقية (اختياري)', style: appText(13, weight: FontWeight.w900)),
+        Text(
+          'صورة الفاتورة الورقية (اختياري)',
+          style: appText(13, weight: FontWeight.w900),
+        ),
         const SizedBox(height: 6),
-        Text('صوّر فاتورة المندوب للاحتفاظ بها مع الحركة. يمكنك تسجيل المبلغ فقط أو تفصيل الأصناف دون الحاجة إلى صورة.',
-          style: appText(11, color: secondaryText)),
+        Text(
+          'صوّر فاتورة المندوب للاحتفاظ بها مع الحركة. يمكنك تسجيل المبلغ فقط أو تفصيل الأصناف دون الحاجة إلى صورة.',
+          style: appText(11, color: context.deen.secondary),
+        ),
         const SizedBox(height: 12),
-        Row(children: [
-          Expanded(child: OutlinedButton.icon(
-            onPressed: busy || restoring || photoBusy || pending != null ? null : () => capturePaperInvoice(ImageSource.camera),
-            icon: const Icon(Icons.camera_alt_outlined),
-            label: const Text('تصوير الفاتورة'),
-          )),
-          const SizedBox(width: 8),
-          Expanded(child: OutlinedButton.icon(
-            onPressed: busy || restoring || photoBusy || pending != null ? null : () => capturePaperInvoice(ImageSource.gallery),
-            icon: const Icon(Icons.photo_library_outlined),
-            label: const Text('اختيار صورة'),
-          )),
-        ]),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: busy || restoring || photoBusy || pending != null
+                    ? null
+                    : () => capturePaperInvoice(ImageSource.camera),
+                icon: const Icon(Icons.camera_alt_outlined),
+                label: const Text('تصوير الفاتورة'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: busy || restoring || photoBusy || pending != null
+                    ? null
+                    : () => capturePaperInvoice(ImageSource.gallery),
+                icon: const Icon(Icons.photo_library_outlined),
+                label: const Text('اختيار صورة'),
+              ),
+            ),
+          ],
+        ),
         if (photoBusy) const LinearProgressIndicator(),
         if (invoicePhotoBase64 != null) ...[
           const SizedBox(height: 10),
-          Text('تم إرفاق صورة الفاتورة ✓', style: appText(11, color: green, weight: FontWeight.w800)),
+          Text(
+            'تم إرفاق صورة الفاتورة ✓',
+            style: appText(
+              11,
+              color: context.deen.success,
+              weight: FontWeight.w800,
+            ),
+          ),
           const SizedBox(height: 8),
           InkWell(
-            onTap: () => showDialog<void>(context: context, builder: (c) => Dialog(
-              child: InteractiveViewer(child: Image.memory(base64Decode(invoicePhotoBase64!), fit: BoxFit.contain)),
-            )),
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (c) => Dialog(
+                child: InteractiveViewer(
+                  child: Image.memory(
+                    base64Decode(invoicePhotoBase64!),
+                    fit: BoxFit.contain,
+                  ),
+                ),
+              ),
+            ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(10),
-              child: Image.memory(base64Decode(invoicePhotoBase64!), height: 115, fit: BoxFit.contain),
+              child: Image.memory(
+                base64Decode(invoicePhotoBase64!),
+                height: 115,
+                fit: BoxFit.contain,
+              ),
             ),
           ),
           if (pending == null)
-            Align(alignment: AlignmentDirectional.centerEnd,
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
               child: TextButton.icon(
-                onPressed: busy ? null : () => setState(() {
-                  invoicePhotoBase64 = null;
-                  invoicePhotoContentType = null;
-                }),
+                onPressed: busy
+                    ? null
+                    : () => setState(() {
+                        invoicePhotoBase64 = null;
+                        invoicePhotoContentType = null;
+                      }),
                 icon: const Icon(Icons.delete_outline),
                 label: const Text('إزالة الصورة'),
-              )),
+              ),
+            ),
         ],
       ],
     ),
@@ -239,7 +294,13 @@ class _TransactionScreenState extends State<TransactionScreen> {
   }
 
   void _refreshSupplierInvoiceNote() {
-    if (!supplier || !isInvoice || !itemMode || _supplierNoteEdited || pending != null) return;
+    if (!supplier ||
+        !isInvoice ||
+        !itemMode ||
+        _supplierNoteEdited ||
+        pending != null) {
+      return;
+    }
     final generated = supplierInvoiceDescription(
       invoiceNumber: invoice.text,
       lines: lines,
@@ -256,6 +317,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
     _refreshSupplierInvoiceNote();
     setState(() {});
   }
+
   bool itemMode = false, waiting = false, keepChange = false, receipt = false;
   bool get modern => Scope.of(context).ledgerV2;
   int get gross => cents(total.text) ?? 0;
@@ -282,17 +344,16 @@ class _TransactionScreenState extends State<TransactionScreen> {
   String? replacesId;
   late String kind;
   String method = 'Cash';
-  bool supplier = false,
-      busy = false,
-      restoring = true,
-      hadUncertain = false;
+  bool supplier = false, busy = false, restoring = true, hadUncertain = false;
   String? error;
   DateTime when = DateTime.now();
   late PendingOperation draft;
   bool get isInvoice => kind == 'Debt' || kind == 'Purchase';
   bool get isCustomerDebt => kind == 'Debt' && !supplier;
   bool get isCustomerPayment => kind == 'Payment' && !supplier;
-  bool get timestampOnSave => replacesId == null && (isInvoice || kind == 'Payment' || (supplier && kind == 'Return'));
+  bool get timestampOnSave =>
+      replacesId == null &&
+      (isInvoice || kind == 'Payment' || (supplier && kind == 'Return'));
   bool get hasPayment =>
       kind == 'Payment' || (isInvoice && (cents(paid.text) ?? 0) > 0);
   String get supplierInvoiceNote {
@@ -308,9 +369,12 @@ class _TransactionScreenState extends State<TransactionScreen> {
           '${item.name}: ${supplierPackCounts[item.id] ?? 12} عبوة في ${item.unit}',
     ];
     if (packages.isEmpty) return body;
-    return [body, 'تفاصيل العبوات: ${packages.join('؛ ')}']
-        .where((line) => line.isNotEmpty).join('\n');
+    return [
+      body,
+      'تفاصيل العبوات: ${packages.join('؛ ')}',
+    ].where((line) => line.isNotEmpty).join('\n');
   }
+
   @override
   void initState() {
     super.initState();
@@ -319,7 +383,9 @@ class _TransactionScreenState extends State<TransactionScreen> {
     supplier =
         widget.supplier || kind == 'Purchase' || party?['kind'] == 'Supplier';
     // The sender of a customer transfer might be someone other than the customer.
-    counterparty.text = kind == 'Payment' || supplier ? '' : (party?['name'] ?? '');
+    counterparty.text = kind == 'Payment' || supplier
+        ? ''
+        : (party?['name'] ?? '');
     note.addListener(_noteChangedByUser);
     invoice.addListener(_refreshSupplierInvoiceNote);
     for (final c in [total, paid, discount, handed]) {
@@ -330,14 +396,21 @@ class _TransactionScreenState extends State<TransactionScreen> {
 
   Future<void> restore() async {
     final s = Scope.of(context);
-    draft = PendingOperation(s.api.storage, s.shopId, userId: s.api.verifiedUserId);
+    draft = PendingOperation(
+      s.api.storage,
+      s.shopId,
+      userId: s.api.verifiedUserId,
+    );
     try {
       final existing = await draft.read();
       final rejected = widget.rejectedRecord;
-      final data = existing ?? (rejected == null ? null : Json.from(rejected['body'] as Map));
+      final data =
+          existing ??
+          (rejected == null ? null : Json.from(rejected['body'] as Map));
       if (data != null) {
-        if (existing != null && (rejected == null ||
-            existing['operationId'] != rejected['operationId'])) {
+        if (existing != null &&
+            (rejected == null ||
+                existing['operationId'] != rejected['operationId'])) {
           replacesId = data.remove('_replacesOperationId') as String?;
           pending = data;
           hadUncertain = true;
@@ -370,9 +443,13 @@ class _TransactionScreenState extends State<TransactionScreen> {
         itemMode = lines.isNotEmpty;
         // Recover pack counts from the human-readable note in older drafts.
         for (final item in lines) {
-          if (!const {'كرتونة', 'صندوق', 'طرد', 'شوال'}.contains(item.unit)) continue;
+          if (!const {'كرتونة', 'صندوق', 'طرد', 'شوال'}.contains(item.unit)) {
+            continue;
+          }
           final pattern = RegExp('${RegExp.escape(item.name)}.*?(\\d+) عبوة');
-          final count = int.tryParse(pattern.firstMatch(note.text)?.group(1) ?? '');
+          final count = int.tryParse(
+            pattern.firstMatch(note.text)?.group(1) ?? '',
+          );
           if (count != null && count > 0) supplierPackCounts[item.id] = count;
         }
         method = data['method'] ?? 'Cash';
@@ -386,7 +463,11 @@ class _TransactionScreenState extends State<TransactionScreen> {
     } catch (e) {
       error = '$e';
     } finally {
-      if (replacesId == null && pending == null && supplier && isInvoice && modern) {
+      if (replacesId == null &&
+          pending == null &&
+          supplier &&
+          isInvoice &&
+          modern) {
         itemMode = true;
         _refreshSupplierInvoiceNote();
       }
@@ -416,6 +497,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
 
   @override
   void dispose() {
+    _amountFocus.dispose();
     for (final c in [
       total,
       paid,
@@ -435,14 +517,18 @@ class _TransactionScreenState extends State<TransactionScreen> {
     kind = result.kind;
     supplier = result.supplier;
     party = result.party;
-    lines..clear()..addAll(result.lines);
+    lines
+      ..clear()
+      ..addAll(result.lines);
     supplierPackCounts.clear();
     itemMode = modern && isInvoice && lines.isNotEmpty;
     _supplierNoteEdited = true;
     invoice.clear();
     invoicePhotoBase64 = null;
     invoicePhotoContentType = null;
-    total.text = result.totalCents == null ? '' : decimalMoney(result.totalCents!);
+    total.text = result.totalCents == null
+        ? ''
+        : decimalMoney(result.totalCents!);
     paid.text = result.paidCents == null ? '' : decimalMoney(result.paidCents!);
     discount.text = '0';
     handed.clear();
@@ -450,7 +536,9 @@ class _TransactionScreenState extends State<TransactionScreen> {
     method = result.method;
     waiting = result.waiting;
     keepChange = false;
-    counterparty.text = kind == 'Payment' || supplier ? '' : '${party?['name'] ?? ''}';
+    counterparty.text = kind == 'Payment' || supplier
+        ? ''
+        : '${party?['name'] ?? ''}';
     note.text = result.note;
     voiceRevision++;
     voiceNeedsReview = result.warnings.isNotEmpty;
@@ -460,24 +548,41 @@ class _TransactionScreenState extends State<TransactionScreen> {
   }
 
   Future<void> dictate() async {
-    if (busy || restoring || pending != null || replacesId != null || voiceOpen) return;
+    if (busy ||
+        restoring ||
+        pending != null ||
+        replacesId != null ||
+        voiceOpen) {
+      return;
+    }
     final session = Scope.of(context);
     final shop = session.api.savedShopId;
     final user = session.api.verifiedUserId;
     final global = widget.voice && widget.party == null;
-    final hadInput = (party != null && widget.party == null) || method != 'Cash' || waiting || total.text.trim().isNotEmpty || paid.text.trim().isNotEmpty ||
-        note.text.trim().isNotEmpty || lines.isNotEmpty || invoice.text.trim().isNotEmpty ||
-        invoicePhotoBase64 != null || (cents(discount.text) ?? 0) > 0 ||
-        handed.text.trim().isNotEmpty || reference.text.trim().isNotEmpty;
+    final hadInput =
+        (party != null && widget.party == null) ||
+        method != 'Cash' ||
+        waiting ||
+        total.text.trim().isNotEmpty ||
+        paid.text.trim().isNotEmpty ||
+        note.text.trim().isNotEmpty ||
+        lines.isNotEmpty ||
+        invoice.text.trim().isNotEmpty ||
+        invoicePhotoBase64 != null ||
+        (cents(discount.text) ?? 0) > 0 ||
+        handed.text.trim().isNotEmpty ||
+        reference.text.trim().isNotEmpty;
     setState(() => voiceOpen = true);
     try {
-      final result = await showVoiceAssistant(context,
+      final result = await showVoiceAssistant(
+        context,
         fixedParty: widget.party,
         fixedKind: global ? null : kind,
         fixedSupplier: global ? null : supplier,
       );
       if (!mounted || result == null || pending != null) return;
-      if (shop != session.api.savedShopId || user != session.api.verifiedUserId) {
+      if (shop != session.api.savedShopId ||
+          user != session.api.verifiedUserId) {
         message(context, 'تغيّر الحساب. افتح شاشة الحركة من جديد.');
         return;
       }
@@ -496,24 +601,42 @@ class _TransactionScreenState extends State<TransactionScreen> {
         return;
       }
       if (hadInput) {
-        final replace = await showDialog<bool>(context: context, builder: (c) =>
-          AlertDialog(title: const Text('استبدال بيانات الحركة؟'),
-            content: const Text('سيتم استبدال البيانات الحالية غير المحفوظة بنتيجة الأمر الصوتي.'),
+        final replace = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('استبدال بيانات الحركة؟'),
+            content: const Text(
+              'سيتم استبدال البيانات الحالية غير المحفوظة بنتيجة الأمر الصوتي.',
+            ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
-              FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('استبدال')),
-            ]));
+              TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: const Text('استبدال'),
+              ),
+            ],
+          ),
+        );
         if (!mounted || replace != true) return;
       }
-      if (shop != session.api.savedShopId || user != session.api.verifiedUserId) return;
+      if (shop != session.api.savedShopId ||
+          user != session.api.verifiedUserId) {
+        return;
+      }
       final customerId = result.party?['id'];
       if (widget.party == null && !result.supplier && customerId != null) {
         var saved = false;
-        await open<void>(context, PartyDetail(
-          id: '$customerId',
-          initialVoiceDraft: result,
-          onVoiceSaved: () => saved = true,
-        ));
+        await open<void>(
+          context,
+          PartyDetail(
+            id: '$customerId',
+            initialVoiceDraft: result,
+            onVoiceSaved: () => saved = true,
+          ),
+        );
         if (mounted && saved) Navigator.pop(context, true);
         return;
       }
@@ -526,7 +649,8 @@ class _TransactionScreenState extends State<TransactionScreen> {
   Future<void> save() async {
     if (busy || restoring || photoBusy || voiceOpen) return;
     final activeApi = Scope.of(context).api;
-    if (draft.shopId != activeApi.savedShopId || draft.userId != activeApi.verifiedUserId) {
+    if (draft.shopId != activeApi.savedShopId ||
+        draft.userId != activeApi.verifiedUserId) {
       message(context, 'تغيّر الحساب. افتح شاشة الحركة من جديد.');
       return;
     }
@@ -547,19 +671,33 @@ class _TransactionScreenState extends State<TransactionScreen> {
     if (pending == null) {
       if (supplier && isInvoice && itemMode) {
         if (lines.isEmpty) {
-          message(context, 'أضف صنفًا واحدًا على الأقل أو اختر المبلغ الإجمالي السريع.');
+          message(
+            context,
+            'أضف صنفًا واحدًا على الأقل أو اختر المبلغ الإجمالي السريع.',
+          );
           return;
         }
-        if (lines.any((line) => line.name.trim().isEmpty ||
-            line.name.trim().length > 160 || line.price <= 0 ||
-            line.quantity <= 0 || line.unit.trim().isEmpty)) {
+        if (lines.any(
+          (line) =>
+              line.name.trim().isEmpty ||
+              line.name.trim().length > 160 ||
+              line.price <= 0 ||
+              line.quantity <= 0 ||
+              line.unit.trim().isEmpty,
+        )) {
           message(context, 'تأكد من اسم كل صنف وكميته وسعر الجملة قبل الحفظ.');
           return;
         }
       }
       if (!form.currentState!.validate()) return;
-      if (supplier && isInvoice && itemMode && supplierInvoiceNote.length > 2000) {
-        message(context, 'بيان الفاتورة طويل جدًا. اختصر الملاحظات أو عدد الأصناف.');
+      if (supplier &&
+          isInvoice &&
+          itemMode &&
+          supplierInvoiceNote.length > 2000) {
+        message(
+          context,
+          'بيان الفاتورة طويل جدًا. اختصر الملاحظات أو عدد الأصناف.',
+        );
         return;
       }
       if (party == null) {
@@ -572,16 +710,25 @@ class _TransactionScreenState extends State<TransactionScreen> {
         context: context,
         builder: (c) => AlertDialog(
           title: const Text('تأكيد البيانات بعد المراجعة'),
-          content: const Text('كان في الأمر الصوتي بيانات غير واضحة. هل راجعت الحساب وجميع الأصناف والمبالغ ووسيلة الدفع؟'),
+          content: const Text(
+            'كان في الأمر الصوتي بيانات غير واضحة. هل راجعت الحساب وجميع الأصناف والمبالغ ووسيلة الدفع؟',
+          ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('الرجوع للمراجعة')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('نعم، احفظ الحركة')),
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('الرجوع للمراجعة'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('نعم، احفظ الحركة'),
+            ),
           ],
         ),
       );
       if (!mounted || confirmed != true || busy || pending != null) return;
       final api = Scope.of(context).api;
-      if (draft.shopId != api.savedShopId || draft.userId != api.verifiedUserId) {
+      if (draft.shopId != api.savedShopId ||
+          draft.userId != api.verifiedUserId) {
         message(context, 'تغيّر الحساب. افتح شاشة الحركة من جديد.');
         return;
       }
@@ -603,9 +750,11 @@ class _TransactionScreenState extends State<TransactionScreen> {
           'counterpartyName': counterparty.text.trim(),
           'pendingConfirmation': pendingTransfer,
           'items': isInvoice && itemMode
-              ? lines.map((p) => supplier
-                  ? p.toSupplierInvoiceJson()
-                  : p.toJson()).toList()
+              ? lines
+                    .map(
+                      (p) => supplier ? p.toSupplierInvoiceJson() : p.toJson(),
+                    )
+                    .toList()
               : [],
         },
         'method': hasPayment ? method : 'Cash',
@@ -617,8 +766,8 @@ class _TransactionScreenState extends State<TransactionScreen> {
         'reference': supplier && kind == 'Payment'
             ? ''
             : isCustomerPayment && method != 'Cash'
-                ? counterparty.text.trim()
-                : (hasPayment ? reference.text.trim() : ''),
+            ? counterparty.text.trim()
+            : (hasPayment ? reference.text.trim() : ''),
         if (supplier && isInvoice && invoicePhotoBase64 != null) ...{
           'invoicePhotoBase64': invoicePhotoBase64,
           'invoicePhotoContentType': invoicePhotoContentType,
@@ -631,12 +780,15 @@ class _TransactionScreenState extends State<TransactionScreen> {
             : note.text.trim(),
       };
       // Persist the exact request before network I/O; retries never create another ID.
-      await draft.save({...pending!, if (replacesId != null) '_replacesOperationId':replacesId});
+      await draft.save({
+        ...pending!,
+        if (replacesId != null) '_replacesOperationId': replacesId,
+      });
       final saved = await session.api.request(
         'POST',
         '/api/transactions',
         body: pending,
-        replacesOperationId:replacesId,
+        replacesOperationId: replacesId,
       );
       final queued = saved is Map && saved['queued'] == true;
       await draft.clear();
@@ -647,7 +799,8 @@ class _TransactionScreenState extends State<TransactionScreen> {
           !supplier &&
           kind == 'Payment' &&
           mounted &&
-          saved is Map && canIssuePaymentReceipt(saved)) {
+          saved is Map &&
+          canIssuePaymentReceipt(saved)) {
         try {
           await Receipts.payment(
             context,
@@ -667,9 +820,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
       if (mounted) {
         message(
           context,
-          queued
-              ? 'حُفظت الحركة على الجهاز'
-              : 'تمت مزامنة الحركة وحفظها على الخادم',
+          queued ? 'حُفظت الحركة على الجهاز' : 'حُفظت الحركة على الحساب',
         );
         Navigator.pop(context, true);
       }
@@ -698,7 +849,10 @@ class _TransactionScreenState extends State<TransactionScreen> {
     final queued = await session.api.currentOutbox();
     if (!mounted || busy || pending?['operationId'] != id) return;
     if (queued.any((e) => e['operationId'] == id && e['blocked'] != true)) {
-      message(context, 'الحركة بانتظار المزامنة. أعد محاولة حفظ نفس الحركة أو راجع مركز المزامنة.');
+      message(
+        context,
+        'لم يتأكد حفظ الحركة. راجع «حالة الحفظ» قبل تسجيلها مرة أخرى.',
+      );
       return;
     }
     if (!await confirm(
@@ -722,16 +876,26 @@ class _TransactionScreenState extends State<TransactionScreen> {
 
   Widget _partySelector() {
     if (widget.party != null || pending != null || replacesId != null) {
+      final identity = party == null ? '' : partyIdentity(party!);
       return ListTile(
-        tileColor: const Color(0xFFF7F8FB),
+        subtitle: identity.isEmpty
+            ? null
+            : Text(identity, style: appText(12, color: context.deen.secondary)),
+        tileColor: context.deen.inset,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         leading: const Icon(Icons.person_outline),
-        title: Text('${party?['name'] ?? 'اختر الزبون'}'),
+        title: Text(
+          '${party?['name'] ?? (supplier ? 'اختر المورد' : 'اختر الزبون')}',
+        ),
         trailing: const Icon(Icons.lock_outline),
       );
     }
     return PartyLookupField(
-      key: ValueKey(voiceRevision == 0 ? 'party-search-$supplier' : 'party-search-$supplier-$voiceRevision'),
+      key: ValueKey(
+        voiceRevision == 0
+            ? 'party-search-$supplier'
+            : 'party-search-$supplier-$voiceRevision',
+      ),
       label: supplier ? 'المورد' : 'الزبون',
       selected: party,
       enabled: !busy,
@@ -741,16 +905,30 @@ class _TransactionScreenState extends State<TransactionScreen> {
           query: {'search': text, 'sort': 'name', 'page': 1, 'size': 30},
         );
         return (response['items'] as List)
-            .map((p) => Map<String, dynamic>.from(p as Map)).toList();
+            .map((p) => Map<String, dynamic>.from(p as Map))
+            .toList();
       },
-      onSelected: (chosen) => setState(() {
-        party = chosen;
-        if (kind != 'Payment' && !supplier) {
-          counterparty.text = '${chosen?['name'] ?? ''}';
-        } else {
-          counterparty.clear();
+      onSelected: (chosen) {
+        setState(() {
+          party = chosen;
+          if (kind != 'Payment' && !supplier) {
+            counterparty.text = '${chosen?['name'] ?? ''}';
+          } else {
+            counterparty.clear();
+          }
+        });
+        if (chosen != null && !itemMode && !(supplier && isInvoice)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted &&
+                _amountFocus.context != null &&
+                party?['id'] == chosen['id'] &&
+                !busy &&
+                pending == null) {
+              _amountFocus.requestFocus();
+            }
+          });
         }
-      }),
+      },
     );
   }
 
@@ -772,21 +950,30 @@ class _TransactionScreenState extends State<TransactionScreen> {
         children: [
           Text(
             kind == 'Payment'
-                ? (supplier ? 'سداد دفعة لمورد' : 'قبض دفعة / سداد')
+                ? (supplier
+                      ? 'دفع للمورد'
+                      : _hasCredit
+                      ? 'زيادة الرصيد'
+                      : 'قبض دفعة')
                 : kind == 'Return'
-                ? (supplier ? 'مرتجع بضاعة للمورد' : 'مرتجع')
+                ? (supplier ? 'إرجاع للمورد' : 'إرجاع بضاعة')
                 : supplier
-                ? 'تسجيل فاتورة مورد (بضاعة واردة)'
-                : 'تسجيل مشتريات (دين)',
-            style: appText(supplier && isInvoice ? 14 : 16, weight: FontWeight.w900),
+                ? 'فاتورة شراء'
+                : _hasCredit
+                ? 'شراء من الرصيد'
+                : 'تسجيل دين',
+            style: appText(
+              supplier && isInvoice ? 14 : 16,
+              weight: FontWeight.w900,
+            ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
           Text(
             supplier && isInvoice
-                ? 'أدخل الأصناف والكميات لمطابقة إجمالي الفاتورة تلقائيًا'
-                : '${party?['name'] ?? 'دفتر دين'} · حفظ ومزامنة البيانات',
-            style: appText(10, color: muted),
+                ? 'أضف الأصناف لحساب إجمالي الفاتورة'
+                : '${party?['name'] ?? (supplier ? 'اختر المورد' : 'اختر الزبون')}',
+            style: appText(10, color: context.deen.muted),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -795,25 +982,28 @@ class _TransactionScreenState extends State<TransactionScreen> {
       actions: (isInvoice || kind == 'Payment' || kind == 'Return')
           ? [
               IconButton(
-                key: Key(kind == 'Payment'
-                    ? (supplier
-                        ? 'supplier-payment-description-microphone'
-                        : 'payment-description-microphone')
-                    : supplier ? 'supplier-invoice-voice-microphone' : kind == 'Return' ? 'return-voice-microphone' : 'debt-description-microphone'),
+                key: Key(
+                  kind == 'Payment'
+                      ? (supplier
+                            ? 'supplier-payment-description-microphone'
+                            : 'payment-description-microphone')
+                      : supplier
+                      ? 'supplier-invoice-voice-microphone'
+                      : kind == 'Return'
+                      ? 'return-voice-microphone'
+                      : 'debt-description-microphone',
+                ),
                 tooltip: 'المساعد الصوتي لتعبئة الحركة',
                 onPressed: busy || pending != null || restoring || voiceOpen
                     ? null
                     : dictate,
-                icon: Icon(
-                  Icons.mic_none,
-                  color: navy,
-                ),
+                icon: Icon(Icons.mic_none, color: context.deen.primary),
               ),
             ]
           : null,
     ),
     bottomNavigationBar: Material(
-      color: Colors.white,
+      color: context.deen.surface,
       child: SafeArea(
         child: Padding(
           padding: EdgeInsets.fromLTRB(
@@ -824,31 +1014,44 @@ class _TransactionScreenState extends State<TransactionScreen> {
           ),
           child: Row(
             children: [
-              Expanded(child: BusyButton(
-            label: pending != null
-                ? 'إعادة محاولة حفظ نفس الحركة'
-                : kind == 'Payment'
-                ? (supplier ? 'اعتماد وحفظ سداد المورد ✓' : 'تأكيد وحفظ الدفعة في دفتر دين ✓')
-                : kind == 'Return'
-                ? (supplier ? 'حفظ مرتجع المورد ✓' : 'تأكيد وحفظ المرتجع ✓')
-                : supplier
-                ? 'اعتماد وحفظ فاتورة المورد ✓'
-                : 'تأكيد وحفظ المشتريات في دفتر دين ✓',
-            background: kind == 'Payment' ? navy : orange,
-            busy: busy,
-            onPressed: restoring ? null : save,
-          )),
+              Expanded(
+                child: BusyButton(
+                  label: pending != null
+                      ? 'إعادة محاولة حفظ نفس الحركة'
+                      : kind == 'Payment'
+                      ? (_hasCredit ? 'حفظ الزيادة' : 'حفظ الدفعة')
+                      : kind == 'Return'
+                      ? 'حفظ المرتجع'
+                      : supplier
+                      ? 'حفظ الفاتورة'
+                      : _hasCredit
+                      ? 'حفظ الشراء'
+                      : 'حفظ الدين',
+                  background: kind == 'Payment'
+                      ? context.deen.paid
+                      : context.deen.solid,
+                  busy: busy,
+                  onPressed: restoring ? null : save,
+                ),
+              ),
               if (supplier && isInvoice) ...[
                 const SizedBox(width: 8),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 12,
+                  ),
                   decoration: BoxDecoration(
-                    color: navy,
+                    color: context.deen.solid,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
                     displayMoney(gross / 100),
-                    style: appText(11, color: Colors.white, weight: FontWeight.w800),
+                    style: appText(
+                      11,
+                      color: Colors.white,
+                      weight: FontWeight.w800,
+                    ),
                   ),
                 ),
               ],
@@ -866,11 +1069,13 @@ class _TransactionScreenState extends State<TransactionScreen> {
                 if (replacesId != null)
                   const Padding(
                     padding: EdgeInsets.only(bottom: 12),
-                    child: Text('تصحيح حركة مرفوضة. راجع المبلغ والتاريخ قبل الحفظ. ستُغلق النسخة المرفوضة بعد تأكيد التصحيح.'),
+                    child: Text(
+                      'راجع المبلغ والتاريخ. سيحلّ التصحيح محل الحركة المرفوضة بعد تأكيده.',
+                    ),
                   ),
                 if (pending != null)
                   Surface(
-                    color: paleOrange,
+                    color: context.deen.peach,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -905,13 +1110,18 @@ class _TransactionScreenState extends State<TransactionScreen> {
                   ),
                 if (voiceReview != null)
                   Surface(
-                    color: paleOrange,
+                    color: context.deen.peach,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(voiceReview!, style: appText(12, weight: FontWeight.w700)),
+                        Text(
+                          voiceReview!,
+                          style: appText(12, weight: FontWeight.w700),
+                        ),
                         TextButton.icon(
-                          onPressed: busy || pending != null || voiceOpen ? null : dictate,
+                          onPressed: busy || pending != null || voiceOpen
+                              ? null
+                              : dictate,
                           icon: const Icon(Icons.mic_none),
                           label: const Text('إعادة التحليل الصوتي'),
                         ),
@@ -930,19 +1140,21 @@ class _TransactionScreenState extends State<TransactionScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Row(
+                            Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              runSpacing: 6,
                               children: [
-                                Expanded(
-                                  child: Text(
-                                    supplier ? 'المورد:' : 'الزبون:',
-                                    style: appText(12, weight: FontWeight.w800),
-                                  ),
+                                Text(
+                                  supplier ? 'المورد:' : 'الزبون:',
+                                  style: appText(12, weight: FontWeight.w800),
                                 ),
                                 if (party != null)
                                   SoftTag(
                                     '${balanceLabel(party!)}: ${displayMoney((party!['balance'] as num).abs())}',
-                                    color: orange,
-                                    background: paleOrange,
+                                    color: context.deen.warm,
+                                    background: context.deen.peach,
                                   ),
                               ],
                             ),
@@ -951,30 +1163,36 @@ class _TransactionScreenState extends State<TransactionScreen> {
                               LayoutBuilder(
                                 builder: (context, dimensions) =>
                                     dimensions.maxWidth >= 295
-                                        ? Row(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Expanded(flex: 2, child: _partySelector()),
-                                              const SizedBox(width: 10),
-                                              Expanded(child: _supplierInvoiceNumber()),
-                                            ],
-                                          )
-                                        : Column(
-                                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                                            children: [
-                                              _partySelector(),
-                                              const SizedBox(height: 10),
-                                              _supplierInvoiceNumber(),
-                                            ],
+                                    ? Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Expanded(
+                                            flex: 2,
+                                            child: _partySelector(),
                                           ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: _supplierInvoiceNumber(),
+                                          ),
+                                        ],
+                                      )
+                                    : Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          _partySelector(),
+                                          const SizedBox(height: 10),
+                                          _supplierInvoiceNumber(),
+                                        ],
+                                      ),
                               )
                             else
                               _partySelector(),
                           ],
                         ),
                       ),
-                      if (supplier && isInvoice)
-                        paperInvoicePhotoCard(),
+                      if (supplier && isInvoice) paperInvoicePhotoCard(),
                       IgnorePointer(
                         ignoring: pending != null || busy,
                         child: Column(
@@ -994,7 +1212,10 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                 onSelected: (v) {
                                   setState(() {
                                     itemMode = v;
-                                    if (!v && supplier && isInvoice && !_supplierNoteEdited) {
+                                    if (!v &&
+                                        supplier &&
+                                        isInvoice &&
+                                        !_supplierNoteEdited) {
                                       _updatingSupplierNote = true;
                                       note.clear();
                                       _updatingSupplierNote = false;
@@ -1007,7 +1228,9 @@ class _TransactionScreenState extends State<TransactionScreen> {
                               if (itemMode)
                                 supplier && isInvoice
                                     ? SupplierInvoiceItems(
-                                        key: ValueKey('supplier-voice-$voiceRevision'),
+                                        key: ValueKey(
+                                          'supplier-voice-$voiceRevision',
+                                        ),
                                         lines: lines,
                                         onChanged: itemsChanged,
                                         packCounts: supplierPackCounts,
@@ -1017,7 +1240,9 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                         },
                                       )
                                     : InvoiceItems(
-                                        key: ValueKey('customer-voice-$voiceRevision'),
+                                        key: ValueKey(
+                                          'customer-voice-$voiceRevision',
+                                        ),
                                         lines: lines,
                                         purchase: supplier,
                                         onChanged: itemsChanged,
@@ -1026,73 +1251,86 @@ class _TransactionScreenState extends State<TransactionScreen> {
                             if (!supplier || !isInvoice || !itemMode)
                               Surface(
                                 child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Text(
-                                    supplier && isInvoice
-                                        ? 'مبلغ إجمالي سريع'
-                                        : 'المبلغ الإجمالي بالشيكل (₪):',
-                                    style: appText(12, weight: FontWeight.w800),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  TextFormField(
-                                    key: const Key('transaction-amount'),
-                                    controller: total,
-                                    enabled: !itemMode,
-                                    textAlign: TextAlign.center,
-                                    style: appText(28, weight: FontWeight.w900),
-                                    keyboardType:
-                                        const TextInputType.numberWithOptions(
-                                          decimal: true,
-                                        ),
-                                    decoration: InputDecoration(
-                                      hintText: '0',
-                                      hintStyle: appText(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Text(
+                                      supplier && isInvoice
+                                          ? 'مبلغ إجمالي سريع'
+                                          : 'المبلغ (₪)',
+                                      style: appText(
+                                        12,
+                                        weight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    TextFormField(
+                                      key: const Key('transaction-amount'),
+                                      focusNode: _amountFocus,
+                                      controller: total,
+                                      enabled: !itemMode,
+                                      textAlign: TextAlign.center,
+                                      style: appText(
                                         28,
-                                        color: muted,
                                         weight: FontWeight.w900,
                                       ),
-                                      fillColor: const Color(0xFFF7F8FB),
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            horizontal: 16,
-                                            vertical: 6,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                            decimal: true,
                                           ),
-                                    ),
-                                    validator: (v) => (cents(v ?? '') ?? 0) <= 0
-                                        ? 'أدخل مبلغاً أكبر من صفر وبدقتين عشريتين'
-                                        : null,
-                                  ),
-                                  if (kind == 'Payment') ...[
-                                    const SizedBox(height: 8),
-                                    Wrap(
-                                      spacing: 6,
-                                      children: [
-                                        ActionChip(
-                                          label: const Text('100 شيكل'),
-                                          onPressed: () => total.text = '100',
+                                      decoration: InputDecoration(
+                                        hintText: '0',
+                                        hintStyle: appText(
+                                          28,
+                                          color: context.deen.muted,
+                                          weight: FontWeight.w900,
                                         ),
-                                        if (amountCents(party?['balance']) > 0)
-                                          ActionChip(
-                                            label: const Text('كامل المستحق'),
-                                            onPressed: () =>
-                                                total.text = decimalMoney(
-                                                  amountCents(
-                                                    party?['balance'],
-                                                  ),
-                                                ),
-                                          ),
-                                      ],
+                                        fillColor: context.deen.inset,
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                              horizontal: 16,
+                                              vertical: 6,
+                                            ),
+                                      ),
+                                      validator: (v) =>
+                                          (cents(v ?? '') ?? 0) <= 0
+                                          ? 'أدخل مبلغاً أكبر من صفر وبدقتين عشريتين'
+                                          : null,
                                     ),
+                                    if (kind == 'Payment') ...[
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                        spacing: 6,
+                                        children: [
+                                          ActionChip(
+                                            label: const Text('100 شيكل'),
+                                            onPressed: () => total.text = '100',
+                                          ),
+                                          if (amountCents(party?['balance']) >
+                                              0)
+                                            ActionChip(
+                                              label: const Text('كامل المستحق'),
+                                              onPressed: () =>
+                                                  total.text = decimalMoney(
+                                                    amountCents(
+                                                      party?['balance'],
+                                                    ),
+                                                  ),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
                                   ],
-                                ],
+                                ),
                               ),
-                            ),
                             if (isInvoice && !supplier)
                               Surface(
                                 child: ExpansionTile(
-                                  key: ValueKey('customer-paid-voice-$voiceRevision'),
-                                  initiallyExpanded: (cents(paid.text) ?? 0) > 0,
+                                  key: ValueKey(
+                                    'customer-paid-voice-$voiceRevision',
+                                  ),
+                                  initiallyExpanded:
+                                      (cents(paid.text) ?? 0) > 0,
                                   maintainState: true,
                                   tilePadding: const EdgeInsets.symmetric(
                                     horizontal: 4,
@@ -1108,10 +1346,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                   collapsedShape: const Border(),
                                   title: Text(
                                     'دفعة مع المشتريات (اختياري)',
-                                    style: appText(
-                                      13,
-                                      weight: FontWeight.w800,
-                                    ),
+                                    style: appText(13, weight: FontWeight.w800),
                                   ),
                                   children: [
                                     Align(
@@ -1200,14 +1435,16 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                                           method ==
                                                               methods.keys
                                                                   .elementAt(i)
-                                                          ? navy
-                                                          : canvas,
+                                                          ? context.deen.solid
+                                                          : context.deen.page,
                                                       foreground:
                                                           method ==
                                                               methods.keys
                                                                   .elementAt(i)
                                                           ? Colors.white
-                                                          : navy,
+                                                          : context
+                                                                .deen
+                                                                .primary,
                                                       onTap: () => setState(
                                                         () => method = methods
                                                             .keys
@@ -1221,7 +1458,8 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                           ),
                                       ],
                                     ),
-                                    if (method != 'Cash' && isCustomerPayment) ...[
+                                    if (method != 'Cash' &&
+                                        isCustomerPayment) ...[
                                       const SizedBox(height: 12),
                                       field(
                                         counterparty,
@@ -1249,26 +1487,39 @@ class _TransactionScreenState extends State<TransactionScreen> {
                               ),
                             if (supplier && isInvoice)
                               Surface(
-                                color: const Color(0xFFECFDF5),
+                                color: context.deen.mint,
                                 child: ExpansionTile(
-                                  key: const Key('supplier-invoice-partial-payment'),
-                                  initiallyExpanded: (cents(paid.text) ?? 0) > 0,
+                                  key: const Key(
+                                    'supplier-invoice-partial-payment',
+                                  ),
+                                  initiallyExpanded:
+                                      (cents(paid.text) ?? 0) > 0,
                                   maintainState: true,
                                   tilePadding: const EdgeInsets.symmetric(
                                     vertical: 8,
                                   ),
                                   childrenPadding: const EdgeInsets.fromLTRB(
-                                    4, 28, 4, 14,
+                                    4,
+                                    28,
+                                    4,
+                                    14,
                                   ),
                                   title: Text(
                                     'دفعت جزءًا من الفاتورة للمورد الآن؟',
-                                    style: appText(12, weight: FontWeight.w900, color: green),
+                                    style: appText(
+                                      12,
+                                      weight: FontWeight.w900,
+                                      color: context.deen.success,
+                                    ),
                                   ),
                                   subtitle: Padding(
                                     padding: const EdgeInsets.only(top: 4),
                                     child: Text(
                                       'سجّل المبلغ المدفوع ليُخصم من صافي مستحقات المورد.',
-                                      style: appText(10, color: secondaryText),
+                                      style: appText(
+                                        10,
+                                        color: context.deen.secondary,
+                                      ),
                                     ),
                                   ),
                                   children: [
@@ -1277,24 +1528,35 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                         alignment: Alignment.centerRight,
                                         child: Text(
                                           'خصم على الفاتورة (₪) — اختياري',
-                                          style: appText(11, weight: FontWeight.w800),
+                                          style: appText(
+                                            11,
+                                            weight: FontWeight.w800,
+                                          ),
                                         ),
                                       ),
                                       const SizedBox(height: 12),
                                       TextFormField(
                                         controller: discount,
-                                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                        keyboardType:
+                                            const TextInputType.numberWithOptions(
+                                              decimal: true,
+                                            ),
                                         textAlign: TextAlign.right,
                                         decoration: const InputDecoration(
                                           hintText: '0.00',
                                           contentPadding: EdgeInsets.symmetric(
-                                            horizontal: 16, vertical: 18,
+                                            horizontal: 16,
+                                            vertical: 18,
                                           ),
                                         ),
                                         validator: (value) {
                                           final raw = (value ?? '').trim();
-                                          final n = raw.isEmpty ? 0 : cents(raw);
-                                          return n == null || n < 0 || n >= gross
+                                          final n = raw.isEmpty
+                                              ? 0
+                                              : cents(raw);
+                                          return n == null ||
+                                                  n < 0 ||
+                                                  n >= gross
                                               ? 'الخصم يجب أن يكون أقل من قيمة الفاتورة'
                                               : null;
                                         },
@@ -1305,25 +1567,38 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                       alignment: Alignment.centerRight,
                                       child: Text(
                                         'المبلغ المدفوع الآن (₪)',
-                                        style: appText(11, weight: FontWeight.w800),
+                                        style: appText(
+                                          11,
+                                          weight: FontWeight.w800,
+                                        ),
                                       ),
                                     ),
                                     const SizedBox(height: 12),
                                     TextFormField(
-                                      key: const Key('supplier-invoice-paid-amount'),
+                                      key: const Key(
+                                        'supplier-invoice-paid-amount',
+                                      ),
                                       controller: paid,
-                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                            decimal: true,
+                                          ),
                                       textAlign: TextAlign.right,
                                       decoration: const InputDecoration(
                                         hintText: '0.00',
                                         contentPadding: EdgeInsets.symmetric(
-                                          horizontal: 16, vertical: 18,
+                                          horizontal: 16,
+                                          vertical: 18,
                                         ),
                                       ),
                                       validator: (value) {
                                         final raw = (value ?? '').trim();
-                                        final amount = raw.isEmpty ? 0 : cents(raw);
-                                        return amount == null || amount < 0 || amount > net
+                                        final amount = raw.isEmpty
+                                            ? 0
+                                            : cents(raw);
+                                        return amount == null ||
+                                                amount < 0 ||
+                                                amount > net
                                             ? 'الدفعة لا يجوز أن تتجاوز صافي الفاتورة'
                                             : null;
                                       },
@@ -1336,19 +1611,35 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                         Expanded(
                                           child: OutlinedButton(
                                             key: const Key('supplier-pay-half'),
-                                            onPressed: () => paid.text = decimalMoney(
-                                              (net.clamp(0, 99999999900).toInt() + 1) ~/ 2,
-                                            ),
+                                            onPressed: () =>
+                                                paid.text = decimalMoney(
+                                                  (net
+                                                              .clamp(
+                                                                0,
+                                                                99999999900,
+                                                              )
+                                                              .toInt() +
+                                                          1) ~/
+                                                      2,
+                                                ),
                                             style: OutlinedButton.styleFrom(
                                               minimumSize: const Size(0, 60),
-                                              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 10),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 2,
+                                                    vertical: 10,
+                                                  ),
                                             ),
                                             child: Text(
                                               'دفع النصف 50%',
                                               textAlign: TextAlign.center,
                                               maxLines: 2,
                                               softWrap: true,
-                                              style: appText(10, weight: FontWeight.w800, height: 1.25),
+                                              style: appText(
+                                                10,
+                                                weight: FontWeight.w800,
+                                                height: 1.25,
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -1356,37 +1647,58 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                         Expanded(
                                           child: OutlinedButton(
                                             key: const Key('supplier-pay-full'),
-                                            onPressed: () => paid.text = decimalMoney(
-                                              net.clamp(0, 99999999900).toInt(),
-                                            ),
+                                            onPressed: () =>
+                                                paid.text = decimalMoney(
+                                                  net
+                                                      .clamp(0, 99999999900)
+                                                      .toInt(),
+                                                ),
                                             style: OutlinedButton.styleFrom(
                                               minimumSize: const Size(0, 60),
-                                              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 10),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 2,
+                                                    vertical: 10,
+                                                  ),
                                             ),
                                             child: Text(
                                               'دفع كامل الفاتورة',
                                               textAlign: TextAlign.center,
                                               maxLines: 2,
                                               softWrap: true,
-                                              style: appText(10, weight: FontWeight.w800, height: 1.25),
+                                              style: appText(
+                                                10,
+                                                weight: FontWeight.w800,
+                                                height: 1.25,
+                                              ),
                                             ),
                                           ),
                                         ),
                                         const SizedBox(width: 6),
                                         Expanded(
                                           child: OutlinedButton(
-                                            key: const Key('supplier-pay-later'),
+                                            key: const Key(
+                                              'supplier-pay-later',
+                                            ),
                                             onPressed: () => paid.clear(),
                                             style: OutlinedButton.styleFrom(
                                               minimumSize: const Size(0, 60),
-                                              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 10),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 2,
+                                                    vertical: 10,
+                                                  ),
                                             ),
                                             child: Text(
                                               'آجل بالكامل',
                                               textAlign: TextAlign.center,
                                               maxLines: 2,
                                               softWrap: true,
-                                              style: appText(10, weight: FontWeight.w800, height: 1.25),
+                                              style: appText(
+                                                10,
+                                                weight: FontWeight.w800,
+                                                height: 1.25,
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -1394,7 +1706,13 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                     ),
                                     if (hasPayment) ...[
                                       const SizedBox(height: 16),
-                                      Text('وسيلة السداد', style: appText(11, weight: FontWeight.w800)),
+                                      Text(
+                                        'وسيلة السداد',
+                                        style: appText(
+                                          11,
+                                          weight: FontWeight.w800,
+                                        ),
+                                      ),
                                       const SizedBox(height: 8),
                                       Wrap(
                                         spacing: 6,
@@ -1404,7 +1722,9 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                             ChoiceChip(
                                               label: Text(m.value),
                                               selected: method == m.key,
-                                              onSelected: (_) => setState(() => method = m.key),
+                                              onSelected: (_) => setState(
+                                                () => method = m.key,
+                                              ),
                                             ),
                                         ],
                                       ),
@@ -1421,21 +1741,24 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                 method == 'Cash' &&
                                 !supplier)
                               Surface(
-                                color: const Color(0xFFECFDF5),
+                                color: context.deen.mint,
                                 child: ExpansionTile(
                                   maintainState: true,
                                   tilePadding: EdgeInsets.zero,
                                   title: Text(
-                                    'حاسبة الفكّة السريعة (تسجيل الباقي رصيد)',
+                                    'حساب الباقي للزبون',
                                     style: appText(
                                       12,
                                       weight: FontWeight.w800,
-                                      color: const Color(0xFF065F46),
+                                      color: context.deen.success,
                                     ),
                                   ),
                                   subtitle: Text(
-                                    'إذا أعطاك الزبون ورقة 20 أو 50 أو 100 أو 200 ₪',
-                                    style: appText(10, color: green),
+                                    'أدخل المبلغ الذي سلّمه الزبون نقدًا',
+                                    style: appText(
+                                      10,
+                                      color: context.deen.success,
+                                    ),
                                   ),
                                   children: [
                                     field(
@@ -1469,7 +1792,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                     CheckboxListTile(
                                       contentPadding: EdgeInsets.zero,
                                       title: const Text(
-                                        'احتساب الباقي رصيداً للزبون',
+                                        'أضف الباقي إلى رصيد الزبون',
                                       ),
                                       value: keepChange,
                                       onChanged: (v) =>
@@ -1508,7 +1831,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                             DesignButton(
                                               preset,
                                               height: 30,
-                                              background: canvas,
+                                              background: context.deen.page,
                                               onTap: () => counterparty.text =
                                                   preset == 'الزبون نفسه'
                                                   ? (party?['name'] ?? '')
@@ -1534,8 +1857,8 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                   Text(
                                     isInvoice
                                         ? (supplier
-                                            ? 'بيان الفاتورة في السجل (اختياري):'
-                                            : 'شو اشترى؟ / ملاحظات الفاتورة (اختياري):')
+                                              ? 'بيان الفاتورة في السجل (اختياري):'
+                                              : 'ملاحظات الفاتورة (اختياري)')
                                         : 'البيان / الملاحظة (اختياري):',
                                     style: appText(12, weight: FontWeight.w800),
                                   ),
@@ -1543,12 +1866,17 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                     const SizedBox(height: 4),
                                     Row(
                                       children: [
-                                        Expanded(child: Text(
-                                          _supplierNoteEdited
-                                              ? 'تم تعديل البيان يدويًا؛ لن يُستبدل تلقائيًا'
-                                              : 'يُولّد تلقائيًا من الأصناف ورقم الفاتورة',
-                                          style: appText(10, color: secondaryText),
-                                        )),
+                                        Expanded(
+                                          child: Text(
+                                            _supplierNoteEdited
+                                                ? 'تم تعديل البيان يدويًا؛ لن يُستبدل تلقائيًا'
+                                                : 'يُولّد تلقائيًا من الأصناف ورقم الفاتورة',
+                                            style: appText(
+                                              10,
+                                              color: context.deen.secondary,
+                                            ),
+                                          ),
+                                        ),
                                         TextButton(
                                           onPressed: _resetSupplierInvoiceNote,
                                           child: const Text('توليد من جديد'),
@@ -1562,8 +1890,8 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                     supplier && isInvoice
                                         ? 'تفاصيل البضاعة المستلمة أو ملاحظة'
                                         : supplier && kind == 'Return'
-                                            ? 'تفاصيل البضاعة المرتجعة (اختياري)'
-                                            : 'وصف الحركة (اختياري)',
+                                        ? 'تفاصيل البضاعة المرتجعة (اختياري)'
+                                        : 'وصف الحركة (اختياري)',
                                     lines: supplier && isInvoice ? 2 : 3,
                                     max: 2000,
                                   ),
@@ -1572,7 +1900,10 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                       padding: const EdgeInsets.only(top: 10),
                                       child: Text(
                                         'يُحفظ التاريخ والوقت تلقائيًا عند تسجيل الحركة.',
-                                        style: appText(11, color: secondaryText),
+                                        style: appText(
+                                          11,
+                                          color: context.deen.secondary,
+                                        ),
                                       ),
                                     ),
                                   if (!timestampOnSave) ...[
@@ -1583,7 +1914,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                             'التاريخ: ${day(when)}',
                                             style: appText(
                                               11,
-                                              color: secondaryText,
+                                              color: context.deen.secondary,
                                             ),
                                           ),
                                         ),
@@ -1617,11 +1948,10 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                     ),
                                     if (pending == null)
                                       OutlinedButton.icon(
-                                        onPressed: busy || voiceOpen ? null : dictate,
-                                        icon: Icon(
-                                          Icons.mic_none,
-                                          size: 20,
-                                        ),
+                                        onPressed: busy || voiceOpen
+                                            ? null
+                                            : dictate,
+                                        icon: Icon(Icons.mic_none, size: 20),
                                         label: Text(
                                           'المساعد الصوتي لتعبئة الحركة',
                                         ),
@@ -1635,17 +1965,28 @@ class _TransactionScreenState extends State<TransactionScreen> {
                       ),
                       if (supplier && isInvoice && modern)
                         Surface(
-                          color: navy,
+                          color: context.deen.solid,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                spacing: 10,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
-                                  Text('إجمالي قيمة البضاعة (الفاتورة)',
-                                      style: appText(11, color: Colors.white)),
-                                  Text(displayMoney(gross / 100),
-                                      style: appText(16, weight: FontWeight.w900, color: Colors.white)),
+                                  Text(
+                                    'إجمالي قيمة البضاعة (الفاتورة)',
+                                    style: appText(11, color: Colors.white),
+                                  ),
+                                  Text(
+                                    displayMoney(gross / 100),
+                                    style: appText(
+                                      16,
+                                      weight: FontWeight.w900,
+                                      color: Colors.white,
+                                    ),
+                                  ),
                                 ],
                               ),
                               if ((cents(discount.text) ?? 0) > 0)
@@ -1659,20 +2000,44 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                   '- ${displayMoney((cents(paid.text) ?? 0) / 100)}',
                                 ),
                               const Divider(color: Colors.white38, height: 22),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                spacing: 10,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
-                                  Text('الصافي المضاف لذمة المورد',
-                                      style: appText(12, color: Colors.white, weight: FontWeight.w900)),
-                                  Text(displayMoney(((net - actualPayment).clamp(0, 99999999900)) / 100),
-                                      style: appText(17, color: Colors.white, weight: FontWeight.w900)),
+                                  Text(
+                                    'المتبقي من هذه الفاتورة',
+                                    style: appText(
+                                      12,
+                                      color: Colors.white,
+                                      weight: FontWeight.w900,
+                                    ),
+                                  ),
+                                  Text(
+                                    displayMoney(
+                                      ((net - actualPayment).clamp(
+                                            0,
+                                            99999999900,
+                                          )) /
+                                          100,
+                                    ),
+                                    style: appText(
+                                      17,
+                                      color: Colors.white,
+                                      weight: FontWeight.w900,
+                                    ),
+                                  ),
                                 ],
                               ),
                               if (party != null) ...[
                                 const SizedBox(height: 6),
                                 Text(
                                   'رصيد المورد بعد الحفظ: ${displayMoney((amountCents(party!['balance']) + net - actualPayment) / 100)}',
-                                  style: appText(10, color: const Color(0xFFDBDEFF)),
+                                  style: appText(
+                                    10,
+                                    color: const Color(0xFFDBDEFF),
+                                  ),
                                 ),
                               ],
                             ],
@@ -1680,7 +2045,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
                         ),
                       if (modern && party != null && !(supplier && isInvoice))
                         Surface(
-                          color: lavender,
+                          color: context.deen.soft,
                           child: Builder(
                             builder: (_) {
                               final delta = pendingTransfer
@@ -1698,7 +2063,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                   Text(
                                     pendingTransfer
                                         ? 'الرصيد يبقى كما هو حتى وصول الحوالة'
-                                        : 'الرصيد المتوقع بعد الحفظ',
+                                        : 'الرصيد بعد الحفظ',
                                   ),
                                   amount(next.abs() / 100),
                                   Text(
@@ -1725,42 +2090,84 @@ class _TransactionScreenState extends State<TransactionScreen> {
                           title: const Text(
                             'فتح مسودة إيصال عبر واتساب بعد الحفظ',
                           ),
-                          subtitle: Text(pendingTransfer
-                              ? 'يتاح الإيصال بعد تأكيد وصول الحوالة.'
-                              : 'تراجع الرسالة وترسلها بنفسك.'),
+                          subtitle: Text(
+                            pendingTransfer
+                                ? 'يتاح الإيصال بعد تأكيد وصول الحوالة.'
+                                : 'تراجع الرسالة وترسلها بنفسك.',
+                          ),
                           value: receipt && !pendingTransfer,
                           onChanged: pendingTransfer || busy
-                              ? null : (v) => setState(() => receipt = v!),
+                              ? null
+                              : (v) => setState(() => receipt = v!),
                         ),
                       if (isCustomerDebt && party != null) ...[
-                        Builder(builder: (context) {
-                          final projected = (amountCents(party!['balance']) + net - actualPayment) / 100;
-                          final status = creditLimitStatus(projected, party!['creditLimit']);
-                          if (!status.needsWarning) return const SizedBox.shrink();
-                          return Surface(
-                            color: creditRosePale,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Text('⚠️ ${status.label}', style: appText(13, weight: FontWeight.w900,
-                                    color: status.level == CreditLimitLevel.exceeded ? creditDarkRed : creditRose)),
-                                const SizedBox(height: 6),
-                                Text('دين الزبون المتوقع: ${displayMoney(projected)} · السقف المحدد: ${displayMoney(status.limit!)}',
-                                    style: appText(11, color: creditDarkRed)),
-                                Text(status.excess > 0
-                                    ? 'تجاوز السقف بمقدار ${displayMoney(status.excess)}'
-                                    : 'المتبقي من السقف: ${displayMoney(status.remaining)}',
-                                    style: appText(11, color: creditDarkRed)),
-                                const SizedBox(height: 4),
-                                Text('تحذير فقط: يمكنك اعتماد وحفظ البيعة.',
-                                    style: appText(10, color: creditRose)),
-                              ],
-                            ),
-                          );
-                        }),
+                        Builder(
+                          builder: (context) {
+                            final projected =
+                                (amountCents(party!['balance']) +
+                                    net -
+                                    actualPayment) /
+                                100;
+                            final status = creditLimitStatus(
+                              projected,
+                              party!['creditLimit'],
+                            );
+                            if (!status.needsWarning) {
+                              return const SizedBox.shrink();
+                            }
+                            return Surface(
+                              color: context.deen.dangerSoft,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(
+                                    '⚠️ ${status.label}',
+                                    style: appText(
+                                      13,
+                                      weight: FontWeight.w900,
+                                      color:
+                                          status.level ==
+                                              CreditLimitLevel.exceeded
+                                          ? context.deen.dangerStrong
+                                          : context.deen.danger,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'الدين بعد الحفظ ${displayMoney(projected)} · الحدّ ${displayMoney(status.limit!)}',
+                                    style: appText(
+                                      11,
+                                      color: context.deen.dangerStrong,
+                                    ),
+                                  ),
+                                  Text(
+                                    status.excess > 0
+                                        ? 'التجاوز بمقدار ${displayMoney(status.excess)}'
+                                        : 'المتبقي حتى الحدّ ${displayMoney(status.remaining)}',
+                                    style: appText(
+                                      11,
+                                      color: context.deen.dangerStrong,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'يمكنك المتابعة بعد مراجعة المبلغ.',
+                                    style: appText(
+                                      10,
+                                      color: context.deen.danger,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
                       ],
                       if (error != null)
-                        Text(error!, style: const TextStyle(color: Colors.red)),
+                        Text(
+                          error!,
+                          style: TextStyle(color: context.deen.danger),
+                        ),
                     ],
                   ),
                 ),
@@ -1770,15 +2177,17 @@ class _TransactionScreenState extends State<TransactionScreen> {
   );
 }
 
-
 class _SupplierInvoiceSummaryRow extends StatelessWidget {
   const _SupplierInvoiceSummaryRow(this.label, this.value);
   final String label, value;
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 7),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      spacing: 10,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Text(label, style: appText(10, color: const Color(0xFFDBDEFF))),
         Text(value, style: appText(11, color: Colors.white)),

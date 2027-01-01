@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../core/credit_limit.dart';
 import '../core/format.dart';
 import 'theme.dart';
-import 'design.dart';
 import 'widgets.dart';
 
 const creditRose = Color(0xFFBE123C);
@@ -29,14 +28,19 @@ class CreditLimitGauge extends StatelessWidget {
       return showUnlimited
           ? Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text(status.label, style: appText(11, color: muted)),
+              child: Text(
+                status.label,
+                style: appText(11, color: context.deen.muted),
+              ),
             )
           : const SizedBox.shrink();
     }
     final alert = status.needsWarning;
     final color = status.level == CreditLimitLevel.exceeded
-        ? creditDarkRed
-        : alert ? creditRose : orange;
+        ? context.deen.dangerStrong
+        : alert
+        ? context.deen.danger
+        : context.deen.warm;
     return Padding(
       padding: EdgeInsets.only(top: compact ? 6 : 10),
       child: Column(
@@ -46,7 +50,10 @@ class CreditLimitGauge extends StatelessWidget {
           if (alert && !compact)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
-              child: Text(status.label, style: appText(11, weight: FontWeight.w900, color: color)),
+              child: Text(
+                status.label,
+                style: appText(11, weight: FontWeight.w900, color: color),
+              ),
             ),
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
@@ -54,14 +61,17 @@ class CreditLimitGauge extends StatelessWidget {
               minHeight: compact ? 5 : 8,
               value: status.progress,
               color: color,
-              backgroundColor: const Color(0xFFE9EAF2),
+              backgroundColor: context.deen.edge,
             ),
           ),
           const SizedBox(height: 4),
           Text(
-            'السقف: ${displayMoney(status.used)} / ${displayMoney(status.limit!)} · '
-            '${status.excess > 0 ? 'تجاوز: ${displayMoney(status.excess)}' : 'متبقي: ${displayMoney(status.remaining)}'} · ${status.percent}%',
-            style: appText(compact ? 9 : 11, color: alert ? color : secondaryText),
+            'الدين ${displayMoney(status.used)} من ${displayMoney(status.limit!)} · '
+            '${status.excess > 0 ? 'التجاوز ${displayMoney(status.excess)}' : 'المتبقي ${displayMoney(status.remaining)}'} · ${status.percent}%',
+            style: appText(
+              compact ? 9 : 11,
+              color: alert ? color : context.deen.secondary,
+            ),
           ),
         ],
       ),
@@ -87,7 +97,9 @@ class _CreditLimitPickerState extends State<CreditLimitPicker> {
     widget.controller.addListener(_refresh);
   }
 
-  void _refresh() { if (mounted) setState(() {}); }
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void dispose() {
@@ -101,8 +113,10 @@ class _CreditLimitPickerState extends State<CreditLimitPicker> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('🛡️ سقف الدين المسموح للزبون (اختياري)',
-            style: appText(12, weight: FontWeight.w800)),
+        Text(
+          'حدّ الدين (اختياري)',
+          style: appText(12, weight: FontWeight.w800),
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 6,
@@ -110,9 +124,10 @@ class _CreditLimitPickerState extends State<CreditLimitPicker> {
           children: [
             for (final value in values)
               ChoiceChip(
-                label: Text(value == 0 ? 'بلا سقف (مفتوح)' : '$value ₪'),
+                label: Text(value == 0 ? 'بدون حدّ' : '$value ₪'),
                 selected: current == value,
-                onSelected: (_) => widget.controller.text = value == 0 ? '' : '$value',
+                onSelected: (_) =>
+                    widget.controller.text = value == 0 ? '' : '$value',
               ),
           ],
         ),
@@ -120,13 +135,13 @@ class _CreditLimitPickerState extends State<CreditLimitPicker> {
         TextFormField(
           controller: widget.controller,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(
-            labelText: 'سقف مخصص بالشيكل (اتركه فارغًا لحساب مفتوح)',
-          ),
+          decoration: const InputDecoration(labelText: 'حدّ آخر بالشيكل'),
           validator: (value) {
             if ((value ?? '').trim().isEmpty) return null;
             final amount = cents(value!);
-            return amount == null || amount < 0 ? 'أدخل سقفًا غير سالب بدقتين عشريتين' : null;
+            return amount == null || amount < 0
+                ? 'أدخل صفرًا أو مبلغًا موجبًا بمنزلتين عشريتين كحد أقصى'
+                : null;
           },
         ),
       ],

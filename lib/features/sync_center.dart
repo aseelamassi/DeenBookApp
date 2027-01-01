@@ -1,3 +1,4 @@
+import '../ui/theme.dart';
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
@@ -148,9 +149,11 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
           ),
         );
       }
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         future = load();
       });
+      }
     } catch (e) {
       if (mounted) message(context, e);
     }
@@ -169,7 +172,7 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
           (sent > 0
               ? 'تمت مزامنة $sent عملية'
               : session.pendingSync > 0
-              ? 'توجد عمليات ما زالت بانتظار المزامنة'
+              ? 'ما زالت بعض العمليات بانتظار التأكيد'
               : 'لا توجد عمليات جديدة للمزامنة'),
     );
   }
@@ -178,21 +181,21 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
   Widget build(BuildContext context) {
     final session = Scope.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('مركز المزامنة')),
+      appBar: AppBar(title: const Text('حالة الحفظ')),
       body: Width(
         child: ListView(
           padding: const EdgeInsets.all(18),
           children: [
             const Heading('العمليات المحفوظة على الجهاز'),
             const Text(
-              'تظهر الحركات المالية المعلقة في السجل المحلي فقط حتى تأكيد الخادم. طلبات حذف العاملين لا تصبح نافذة على الأجهزة الأخرى إلا بعد المزامنة.',
+              'تظهر الحركات غير المؤكدة على هذا الجهاز فقط. يسري حذف العامل على الأجهزة الأخرى بعد التأكيد.',
             ),
             FutureBuilder<int>(
               future: session.api.legacyPendingCount(),
               builder: (context, snapshot) => (snapshot.data ?? 0) > 0
                   ? Text(
                       'توجد ${snapshot.data} حركة من إصدار قديم بلا هوية مؤكدة. محفوظة دون إرسال؛ تواصل مع الدعم لمراجعتها.',
-                      style: const TextStyle(color: Colors.red),
+                      style: TextStyle(color: context.deen.danger),
                     )
                   : const SizedBox.shrink(),
             ),
@@ -206,7 +209,7 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
               ),
             ] else
               BusyButton(
-                label: session.syncing ? 'تجري المزامنة' : 'مزامنة الآن',
+                label: session.syncing ? 'جارٍ الإرسال' : 'مزامنة الآن',
                 icon: Icons.sync,
                 busy: session.syncing,
                 onPressed: synchronize,
@@ -229,8 +232,8 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
                 final records = snapshot.data!;
                 if (records.isEmpty) {
                   return const Empty(
-                    'كل العمليات متزامنة',
-                    'لا توجد عمليات محفوظة على الجهاز بانتظار الإرسال.',
+                    'لا توجد عمليات معلّقة',
+                    'لا توجد عمليات بانتظار الإرسال من هذا الجهاز.',
                     icon: Icons.cloud_done_outlined,
                   );
                 }
@@ -285,7 +288,7 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
                                 record['waitingFor'] != null
                                     ? 'بانتظار تصحيح ${record['waitingFor']}'
                                     : record['lastError'] == null
-                                    ? 'بانتظار المزامنة'
+                                    ? 'بانتظار الإرسال'
                                     : 'تحتاج مراجعة: ${record['lastError']}',
                               ),
                               if (record['lastError'] != null) ...[
@@ -306,7 +309,7 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
                                         ? null
                                         : () => correct(record),
                                     child: const Text(
-                                      'تصحيح السجل مع الاحتفاظ بروابطه',
+                                      'تعديل البيانات',
                                     ),
                                   ),
                                 TextButton(
@@ -353,7 +356,7 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
                               ),
                               Text(
                                 record['lastError'] == null
-                                    ? 'بانتظار المزامنة'
+                                    ? 'بانتظار الإرسال'
                                     : '${record['lastError']}',
                               ),
                               if (record['lastError'] != null)
@@ -394,11 +397,11 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
                               Text('تاريخ التسجيل: ${day(record['savedAt'])}'),
-                              const Text('الحالة: بانتظار تأكيد الخادم'),
+                              const Text('بانتظار التأكيد'),
                               if (record['lastError'] != null)
                                 Text(
                                   '${record['lastError']}',
-                                  style: const TextStyle(color: Colors.red),
+                                  style: TextStyle(color: context.deen.danger),
                                 ),
                             ],
                           ),
@@ -420,9 +423,9 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
                                   'بانتظار اعتماد التصحيح. لن تُرسل هذه النسخة مجددًا.',
                                 )
                               else if (record['blocked'] == true) ...[
-                                const Text(
-                                  'الحالة: تحتاج مراجعة — الخادم رفض الحركة',
-                                  style: TextStyle(color: Colors.red),
+                                Text(
+                                  'رُفضت الحركة. راجع السبب وصحّحها.',
+                                  style: TextStyle(color: context.deen.danger),
                                 ),
                                 if (record['lastError'] != null)
                                   Text('${record['lastError']}'),
@@ -470,7 +473,7 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
                                   'بانتظار تصحيح ${record['waitingFor']} قبل إرسال الحركة.',
                                 )
                               else
-                                const Text('الحالة: بانتظار تأكيد الخادم'),
+                                const Text('بانتظار التأكيد'),
                             ],
                           ),
                         ),
@@ -479,7 +482,7 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
               },
             ),
             const Text(
-              'تُحفظ الحركات على الجهاز عند انقطاع الإنترنت. تعود المزامنة تلقائياً عند رجوع الاتصال، وعند فتح التطبيق أو رجوعه للواجهة، مع إعادة محاولة دورية أثناء الاستخدام. ويمكنك الضغط على «مزامنة الآن».',
+              'عند انقطاع الإنترنت تُحفظ الحركات على الجهاز. يحاول التطبيق إرسالها تلقائيًا عند عودة الاتصال. يمكنك أيضًا الضغط على «مزامنة الآن».',
               style: TextStyle(fontSize: 12),
             ),
           ],

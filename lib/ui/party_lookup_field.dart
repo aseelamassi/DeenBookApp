@@ -4,6 +4,17 @@ import 'package:flutter/material.dart';
 
 import '../core/api.dart';
 
+/// Keep the account recognizable after an inline selection or a row shortcut.
+String partyIdentity(Json party) {
+  final nickname = '${party['nickname'] ?? ''}'.trim();
+  final phone = '${party['phone'] ?? ''}'.trim();
+  final alternate = '${party['alternatePhone'] ?? ''}'.trim();
+  return [
+    if (nickname.isNotEmpty) nickname,
+    if (phone.isNotEmpty) phone else if (alternate.isNotEmpty) alternate,
+  ].join(' · ');
+}
+
 /// Searchable, in-place party selector. It never navigates to another screen.
 /// The caller supplies its existing customers/suppliers API search function.
 class PartyLookupField extends StatefulWidget {
@@ -145,6 +156,9 @@ class _PartyLookupFieldState extends State<PartyLookupField> {
   @override
   Widget build(BuildContext context) {
     final name = widget.label;
+    final contact = widget.selected == null
+        ? ""
+        : partyIdentity(widget.selected!);
     return TapRegion(
       onTapOutside: (_) {
         if (_expanded) _close();
@@ -152,118 +166,126 @@ class _PartyLookupFieldState extends State<PartyLookupField> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-        TextFormField(
-          key: const Key('transaction-party-search'),
-          controller: _text,
-          focusNode: _focus,
-          enabled: widget.enabled,
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(
-            hintText: 'اكتب اسم $name أو اضغط لعرض الأسماء',
-            prefixIcon: const Icon(Icons.search),
-            suffixIcon: IconButton(
-              tooltip: _expanded ? 'إغلاق قائمة الأسماء' : 'عرض قائمة الأسماء',
-              onPressed: widget.enabled
-                  ? () {
-                      if (_expanded) {
-                        _close();
-                        _focus.unfocus();
-                      } else {
-                        _focus.requestFocus();
-                        _open();
+          TextFormField(
+            key: const Key('transaction-party-search'),
+            controller: _text,
+            focusNode: _focus,
+            enabled: widget.enabled,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: 'ابحث بالاسم أو رقم الجوال',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: IconButton(
+                tooltip: _expanded
+                    ? 'إغلاق قائمة الأسماء'
+                    : 'عرض قائمة الأسماء',
+                onPressed: widget.enabled
+                    ? () {
+                        if (_expanded) {
+                          _close();
+                          _focus.unfocus();
+                        } else {
+                          _focus.requestFocus();
+                          _open();
+                        }
                       }
-                    }
-                  : null,
-              icon: Icon(
-                widget.selected != null && !_expanded
-                    ? Icons.check_circle_outline
-                    : _expanded
-                        ? Icons.keyboard_arrow_up
-                        : Icons.keyboard_arrow_down,
+                    : null,
+                icon: Icon(
+                  widget.selected != null && !_expanded
+                      ? Icons.check_circle_outline
+                      : _expanded
+                      ? Icons.keyboard_arrow_up
+                      : Icons.keyboard_arrow_down,
+                ),
               ),
             ),
+            onTap: _open,
+            onChanged: _onChanged,
+            onFieldSubmitted: (_) {
+              // Typing a name alone does not select a party; a suggestion must
+              // be tapped to store the correct party ID.
+              _focus.unfocus();
+            },
           ),
-          onTap: _open,
-          onChanged: _onChanged,
-          onFieldSubmitted: (_) {
-            // Typing a name alone does not select a party; a suggestion must
-            // be tapped to store the correct party ID.
-            _focus.unfocus();
-          },
-        ),
-        if (_expanded)
-          Container(
-            margin: const EdgeInsets.only(top: 6),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              border: Border.all(color: Theme.of(context).dividerColor),
-              borderRadius: BorderRadius.circular(12),
+          if (_expanded)
+            Container(
+              margin: const EdgeInsets.only(top: 6),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                border: Border.all(color: Theme.of(context).dividerColor),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: _loading
+                  ? const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  : _failed
+                  ? Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Text(
+                            'تعذّر تحميل الأسماء. تأكد من الاتصال وحاول مجددًا.',
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => _find(_text.text),
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('إعادة المحاولة'),
+                        ),
+                      ],
+                    )
+                  : _matches.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        _text.text.trim().isEmpty
+                            ? 'لا يوجد $name مسجل حاليًا.'
+                            : 'لم نجد الحساب. جرّب اسمًا آخر أو رقم الجوال.',
+                      ),
+                    )
+                  : ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 252),
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          padding: EdgeInsets.zero,
+                          itemCount: _matches.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (context, i) {
+                            final item = _matches[i];
+                            final identity = partyIdentity(item);
+                            return ListTile(
+                              dense: true,
+                              key: ValueKey('party-option-${item['id']}'),
+                              leading: const Icon(Icons.person_outline),
+                              title: Text('${item['name']}'),
+                              subtitle: identity.isEmpty
+                                  ? null
+                                  : Text(identity),
+                              onTap: () => _choose(item),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
             ),
-            child: _loading
-                ? const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Center(child: CircularProgressIndicator()),
-                  )
-                : _failed
-                    ? Column(
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Text('تعذّر تحميل الأسماء. تأكد من الاتصال وحاول مجددًا.'),
-                          ),
-                          TextButton.icon(
-                            onPressed: () => _find(_text.text),
-                            icon: const Icon(Icons.refresh),
-                            label: const Text('إعادة المحاولة'),
-                          ),
-                        ],
-                      )
-                    : _matches.isEmpty
-                        ? Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Text(_text.text.trim().isEmpty
-                                ? 'لا يوجد $name مسجل حاليًا.'
-                                : 'لا توجد أسماء مطابقة. جرّب كتابة اسم آخر.'),
-                          )
-                        : ConstrainedBox(
-                            constraints: const BoxConstraints(maxHeight: 252),
-                            child: Material(
-                              type: MaterialType.transparency,
-                              child: ListView.separated(
-                                shrinkWrap: true,
-                                padding: EdgeInsets.zero,
-                                itemCount: _matches.length,
-                                separatorBuilder: (_, __) => const Divider(height: 1),
-                                itemBuilder: (context, i) {
-                                  final item = _matches[i];
-                                  final nickname = '${item['nickname'] ?? ''}'.trim();
-                                  final phone = '${item['phone'] ?? ''}'.trim();
-                                  return ListTile(
-                                    dense: true,
-                                    key: ValueKey('party-option-${item['id']}'),
-                                    leading: const Icon(Icons.person_outline),
-                                    title: Text('${item['name']}'),
-                                    subtitle: nickname.isEmpty && phone.isEmpty
-                                        ? null
-                                        : Text([
-                                            if (nickname.isNotEmpty) nickname,
-                                            if (phone.isNotEmpty) phone,
-                                          ].join(' · ')),
-                                    onTap: () => _choose(item),
-                                  );
-                                },
-                              ),
-                            ),
-                          ),
-          ),
-        if (widget.selected != null && !_expanded)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              'تم اختيار $name: ${widget.selected!['name']}',
-              style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 12),
+          if (widget.selected != null && !_expanded)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                [
+                  'تم اختيار $name: ${widget.selected!['name']}',
+                  if (contact.isNotEmpty) contact,
+                ].join(' · '),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.primary,
+                  fontSize: 12,
+                ),
+              ),
             ),
-          ),
         ],
       ),
     );

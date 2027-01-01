@@ -62,6 +62,8 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(save);
       await t.pumpAndSettle();
+      await t.drag(find.byType(ListView).first,const Offset(0,800));
+      await t.pumpAndSettle();
       expect(find.textContaining('رقم الجوال غير مكتمل'), findsWidgets);
       expect(posted, 0);
       expect(find.byType(PartyForm), findsOneWidget);
@@ -80,7 +82,9 @@ void main() {
     expect(find.text('الحفظ واستعادة البيانات'), findsOneWidget);
     expect(find.text('كيف تستعيد بياناتك على جهاز آخر؟'), findsOneWidget);
     expect(find.textContaining('سجّل الدخول برقم جوالك'), findsOneWidget);
-    expect(find.textContaining('الحركات التي لم تُزامَن'), findsOneWidget);
+    await t.drag(find.byType(ListView).first,const Offset(0,-620));
+    await t.pumpAndSettle();
+    expect(find.textContaining('تبقى الحركات غير المؤكدة'), findsOneWidget);
     expect(find.text('تنزيل ملف JSON أرشيفي'), findsOneWidget);
     expect(find.textContaining('لا يدعم استيراد JSON'), findsOneWidget);
     expect(t.takeException(), isNull);
@@ -94,6 +98,8 @@ void main() {
     await t.pumpWidget(wrap(session, const BackupScreen()));
     await t.pumpAndSettle();
     expect(find.text('كيف تستعيد بياناتك على جهاز آخر؟'), findsOneWidget);
+    await t.drag(find.byType(ListView).first,const Offset(0,-620));
+    await t.pumpAndSettle();
     expect(find.text('تنزيل ملف JSON أرشيفي'), findsNothing);
     expect(t.takeException(), isNull);
   });

@@ -27,24 +27,24 @@ class Surface extends StatelessWidget {
   const Surface({
     super.key,
     required this.child,
-    this.color = Colors.white,
+    this.color,
     this.borderColor,
     this.borderWidth = 1,
   });
   final Widget child;
-  final Color color;
+  final Color? color;
   final Color? borderColor;
   final double borderWidth;
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 14),
     child: Material(
-      color: color,
+      color: color ?? context.deen.surface,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(panelRadius),
         side: BorderSide(
-          color: borderColor ?? const Color(0xFFE9EAF3),
+          color: borderColor ?? context.deen.edge,
           width: borderWidth,
         ),
       ),
@@ -90,7 +90,7 @@ class Empty extends StatelessWidget {
     child: Column(
       children: [
         const SizedBox(height: 16),
-        Icon(icon, size: 44, color: muted),
+        Icon(icon, size: 44, color: context.deen.muted),
         const SizedBox(height: 14),
         Text(
           title,
@@ -101,7 +101,7 @@ class Empty extends StatelessWidget {
         Text(
           message,
           textAlign: TextAlign.center,
-          style: const TextStyle(color: muted),
+          style: TextStyle(color: context.deen.muted),
         ),
         const SizedBox(height: 16),
         ?action,
@@ -194,9 +194,11 @@ class _RemoteState extends State<Remote> {
       if (mounted && revision != widget.revision) {
         // Let FutureBuilder render this result before starting the next load.
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !_loading) setState(() {
-            future = _load();
-          });
+          if (mounted && !_loading) {
+            setState(() {
+              future = _load();
+            });
+          }
         });
       }
     }
@@ -259,20 +261,19 @@ Widget field(
   ),
 );
 String displayMoney(dynamic value) => money(value).replaceFirst('.00', '');
-Widget amount(dynamic value, {Color color = navy, double size = 24}) =>
-    Text.rich(
+Widget amount(dynamic value, {Color? color, double size = 24}) => Text.rich(
+  TextSpan(
+    children: [
+      TextSpan(text: displayMoney(value).replaceFirst(' ₪', '')),
       TextSpan(
-        children: [
-          TextSpan(text: displayMoney(value).replaceFirst(' ₪', '')),
-          TextSpan(
-            text: ' ₪',
-            style: TextStyle(fontSize: size * .65, fontWeight: FontWeight.w700),
-          ),
-        ],
+        text: ' ₪',
+        style: TextStyle(fontSize: size * .65, fontWeight: FontWeight.w700),
       ),
-      textDirection: TextDirection.rtl,
-      style: appText(size, color: color, weight: FontWeight.w900, height: 1.2),
-    );
+    ],
+  ),
+  textDirection: TextDirection.rtl,
+  style: appText(size, color: color, weight: FontWeight.w900, height: 1.2),
+);
 Widget compactAmount(dynamic value, {double size = 17}) => ConstrainedBox(
   constraints: const BoxConstraints(maxWidth: 112),
   child: FittedBox(
@@ -281,32 +282,40 @@ Widget compactAmount(dynamic value, {double size = 17}) => ConstrainedBox(
   ),
 );
 
-Widget metric(String label, dynamic value, {Color color = navy}) => Column(
-  crossAxisAlignment: CrossAxisAlignment.start,
-  children: [
-    Text(label, style: const TextStyle(color: muted, fontSize: 12)),
-    const SizedBox(height: 6),
-    if (value == null) const Text('غير متاح محلياً') else FittedBox(child: amount(value, color: color)),
-  ],
-);
-Widget partyTile(Json p, VoidCallback onTap) => Card(
-  elevation: 0,
-  margin: const EdgeInsets.only(bottom: 10),
-  child: ListTile(
-    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-    onTap: onTap,
-    leading: CircleAvatar(
-      backgroundColor: navy.withValues(alpha: .07),
-      child: Text((p['name'] as String? ?? '؟').characters.first),
-    ),
-    title: Text('${p['name']}', maxLines: 1, overflow: TextOverflow.ellipsis),
-    subtitle: Text(
-      balanceLabel(p),
-      style: const TextStyle(color: muted, fontSize: 12),
-    ),
-    trailing: compactAmount(((p['balance'] as num?) ?? 0).abs()),
+Widget metric(String label, dynamic value, {Color? color}) => Builder(
+  builder: (context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: TextStyle(color: context.deen.muted, fontSize: 12)),
+      const SizedBox(height: 6),
+      if (value == null)
+        const Text('غير متاح محلياً')
+      else
+        FittedBox(child: amount(value, color: color)),
+    ],
   ),
 );
+Widget partyTile(Json p, VoidCallback onTap) => Builder(
+  builder: (context) => Card(
+    elevation: 0,
+    margin: const EdgeInsets.only(bottom: 10),
+    child: ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      onTap: onTap,
+      leading: CircleAvatar(
+        backgroundColor: context.deen.primary.withValues(alpha: .07),
+        child: Text((p['name'] as String? ?? '؟').characters.first),
+      ),
+      title: Text('${p['name']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+        balanceLabel(p),
+        style: TextStyle(color: context.deen.muted, fontSize: 12),
+      ),
+      trailing: compactAmount(((p['balance'] as num?) ?? 0).abs()),
+    ),
+  ),
+);
+
 /// Supplier invoice photos must appear in both supplier statements and the
 /// all-movements history. Do not show an action for invoices without a photo.
 bool supplierInvoiceHasPhoto(Json entry) =>
@@ -379,7 +388,9 @@ class _VoidReasonDialogState extends State<_VoidReasonDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('ستبقى الحركة ظاهرة في كشف الحساب وعليها خط شطب، لكن دون تأثير على الرصيد أو التقارير.'),
+          const Text(
+            'ستبقى الحركة ظاهرة في كشف الحساب وعليها خط شطب، لكن دون تأثير على الرصيد أو التقارير.',
+          ),
           const SizedBox(height: 14),
           TextFormField(
             key: const Key('tc40-void-reason'),
@@ -388,7 +399,10 @@ class _VoidReasonDialogState extends State<_VoidReasonDialog> {
             maxLength: 500,
             minLines: 2,
             maxLines: 4,
-            decoration: const InputDecoration(labelText: 'سبب الشطب *', hintText: 'مثال: سُجّلت الحركة بالخطأ'),
+            decoration: const InputDecoration(
+              labelText: 'سبب الشطب *',
+              hintText: 'مثال: سُجّلت الحركة بالخطأ',
+            ),
             validator: (value) => value == null || value.trim().isEmpty
                 ? 'اكتب سبب الشطب أولًا'
                 : null,
@@ -397,7 +411,10 @@ class _VoidReasonDialogState extends State<_VoidReasonDialog> {
       ),
     ),
     actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('إلغاء'),
+      ),
       FilledButton(
         key: const Key('tc40-void-only'),
         onPressed: () {
@@ -411,229 +428,283 @@ class _VoidReasonDialogState extends State<_VoidReasonDialog> {
   );
 }
 
-Widget entryTile(Json e, {String? name, bool supplier = false, VoidCallback? onConfirm, VoidCallback? onVoid}) {
-  final pending = e['pendingConfirmation'] == true;
-  final offlinePending = e['offlinePending'] == true;
-  final voided = e['voidedAt'] != null;
-  final actionPending = e['offlineLedgerAction'] != null;
-  final value = netCents(e) / 100;
-  final negative = ['Payment', 'Return'].contains(e['kind']);
-  // A Purchase is a supplier invoice even in the global movements list.
-  // The attachment must not depend on the screen passing supplier: true.
-  final supplierInvoice = e['kind'] == 'Purchase';
-  final supplierPayment = supplier && e['kind'] == 'Payment';
-  final items = (e['items'] as List? ?? []);
-  return Padding(
-    padding: const EdgeInsets.symmetric(vertical: 10),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name ?? (supplierInvoice
-                        ? 'فاتورة بضاعة مورد'
-                        : supplierPayment ? 'سداد دفعة لمورد'
-                        : kinds[e['kind']] ?? 'حركة'),
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: voided ? muted : null,
-                      decoration: voided ? TextDecoration.lineThrough : null,
-                      decorationThickness: 2,
+Widget entryTile(
+  Json e, {
+  String? name,
+  bool supplier = false,
+  VoidCallback? onConfirm,
+  VoidCallback? onVoid,
+}) => Builder(
+  builder: (context) {
+    final pending = e['pendingConfirmation'] == true;
+    final offlinePending = e['offlinePending'] == true;
+    final voided = e['voidedAt'] != null;
+    final actionPending = e['offlineLedgerAction'] != null;
+    final value = netCents(e) / 100;
+    final negative = ['Payment', 'Return'].contains(e['kind']);
+    // A Purchase is a supplier invoice even in the global movements list.
+    // The attachment must not depend on the screen passing supplier: true.
+    final supplierInvoice = e['kind'] == 'Purchase';
+    final supplierPayment = supplier && e['kind'] == 'Payment';
+    final items = (e['items'] as List? ?? []);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name ??
+                          (supplierInvoice
+                              ? 'فاتورة بضاعة مورد'
+                              : supplierPayment
+                              ? 'دفع للمورد'
+                              : kinds[e['kind']] ?? 'حركة'),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: voided ? context.deen.muted : null,
+                        decoration: voided ? TextDecoration.lineThrough : null,
+                        decorationThickness: 2,
+                      ),
                     ),
-                  ),
-                  Text(
-                    '${supplierInvoice ? 'فاتورة توريد' : kinds[e['kind']] ?? ''} · ${dateTimeStamp(e['occurredAt'])}'
-                        '${supplierInvoice && (e['invoiceNumber'] ?? '').toString().isNotEmpty ? ' · رقم ${e['invoiceNumber']}' : ''}',
-                    style: const TextStyle(color: muted, fontSize: 12),
-                  ),
-                ],
+                    Text(
+                      '${supplierInvoice ? 'فاتورة توريد' : kinds[e['kind']] ?? ''} · ${dateTimeStamp(e['occurredAt'])}'
+                      '${supplierInvoice && (e['invoiceNumber'] ?? '').toString().isNotEmpty ? ' · رقم ${e['invoiceNumber']}' : ''}',
+                      style: TextStyle(color: context.deen.muted, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 110),
+                child: FittedBox(
+                  child: voided
+                      ? Text(
+                          money(negative ? -value : value),
+                          style:
+                              appText(
+                                14,
+                                color: context.deen.muted,
+                                weight: FontWeight.w800,
+                              ).copyWith(
+                                decoration: TextDecoration.lineThrough,
+                                decorationThickness: 2,
+                              ),
+                        )
+                      : amount(
+                          negative ? -value : value,
+                          size: 14,
+                          color: negative
+                              ? context.deen.success
+                              : context.deen.warm,
+                        ),
+                ),
+              ),
+            ],
+          ),
+          if (voided) ...[
+            const SizedBox(height: 8),
+            Text(
+              'مشطوبة — لا تدخل في الرصيد أو التقارير',
+              key: const Key('tc40-voided-label'),
+              style: appText(
+                11,
+                color: context.deen.danger,
+                weight: FontWeight.w800,
               ),
             ),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 110),
-              child: FittedBox(
-                child: voided
-                    ? Text(money(negative ? -value : value),
-                        style: appText(14, color: muted, weight: FontWeight.w800)
-                            .copyWith(decoration: TextDecoration.lineThrough, decorationThickness: 2))
-                    : amount(
-                        negative ? -value : value,
-                        size: 14,
-                        color: negative ? green : orange,
+            if ((e['voidReason'] ?? '').toString().trim().isNotEmpty)
+              Text(
+                'سبب الشطب: ${e['voidReason']}',
+                style: appText(11, color: context.deen.muted),
+              ),
+          ],
+          const SizedBox(height: 8),
+          if (e['kind'] == 'Payment' || amountCents(e['paidNow']) > 0)
+            Text(
+              methods[e['method']] ?? 'وسيلة قديمة',
+              style: appText(10, color: context.deen.muted),
+            ),
+          if ((e['note'] ?? '').toString().isNotEmpty)
+            Text(
+              '${e['note']}',
+              style: appText(11, color: context.deen.secondary),
+            ),
+          if ((e['counterpartyName'] ?? '').toString().isNotEmpty)
+            Text(
+              '${e['kind'] == 'Payment' && e['method'] != 'Cash'
+                  ? 'اسم صاحب الحوالة'
+                  : e['kind'] == 'Payment'
+                  ? 'الدافع / المستلم'
+                  : 'مستلم البضاعة'}: ${e['counterpartyName']}',
+              style: const TextStyle(fontSize: 12),
+            ),
+          if (supplierInvoice && items.isNotEmpty)
+            Container(
+              margin: const EdgeInsets.only(top: 10),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: context.deen.inset,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: context.deen.edge),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final p in items) ...[
+                    Text(
+                      '${quantityText(((p['quantity'] as num) * 1000).round())} ${p['unit']} ${p['name']}',
+                      style: appText(11, weight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${money(p['unitPrice'])} × ${quantityText(((p['quantity'] as num) * 1000).round())} = ${money(p['total'])}',
+                      style: appText(
+                        11,
+                        color: context.deen.warm,
+                        weight: FontWeight.w700,
                       ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                ],
+              ),
+            )
+          else
+            for (final p in items)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '${p['name']} · ${quantityText(((p['quantity'] as num) * 1000).round())} ${p['unit']} · ${money(p['total'])}',
+                  style: TextStyle(fontSize: 12, color: context.deen.muted),
+                ),
+              ),
+          if (supplierInvoiceHasPhoto(e))
+            Builder(
+              builder: (context) => Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    key: const Key('supplier-invoice-photo-action'),
+                    onPressed: () async {
+                      try {
+                        final encoded = e['invoicePhotoBase64'];
+                        // Pending offline invoices include their image bytes in the
+                        // local outbox. Synced invoices are fetched securely by ID.
+                        final bytes = encoded is String && encoded.isNotEmpty
+                            ? base64Decode(encoded)
+                            : await Scope.of(
+                                context,
+                              ).api.getInvoicePhoto('${e['id']}');
+                        if (!context.mounted) return;
+                        await Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                SupplierInvoicePhotoScreen(bytes: bytes),
+                          ),
+                        );
+                      } catch (error) {
+                        if (context.mounted) message(context, error);
+                      }
+                    },
+                    icon: const Icon(Icons.attach_file),
+                    label: const Text('عرض صورة الفاتورة الورقية'),
+                  ),
+                ),
+              ),
+            ),
+          if (amountCents(e['discount']) > 0)
+            Text(
+              'الخصم: ${money(e['discount'])}',
+              style: const TextStyle(fontSize: 12),
+            ),
+          if (amountCents(e['paidNow']) > 0)
+            Text(
+              '${supplierInvoice ? 'دفعة فورية للمورد' : 'دفع فوري'}: ${money(e['paidNow'])}',
+              style: const TextStyle(fontSize: 12),
+            ),
+          // Local projections carry a status in createdByName, not a person.
+          if (!offlinePending &&
+              (e['createdByName'] ?? '').toString().isNotEmpty)
+            Text(
+              'سجّلها: ${e['createdByName']}',
+              style: TextStyle(fontSize: 11, color: context.deen.muted),
+            ),
+          if (e['balanceAfter'] != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'الرصيد بعدها: ${money(e['balanceAfter'])}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+          if (offlinePending)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: e['offlineBlocked'] == true
+                  ? Text(
+                      'رُفضت الحركة ولم تُحتسب. راجع «حالة الحفظ».',
+                      style: TextStyle(fontSize: 12, color: context.deen.warm),
+                    )
+                  : Text(
+                      'محفوظة على الجهاز',
+                      style: TextStyle(fontSize: 12, color: context.deen.muted),
+                    ),
+            ),
+          if (actionPending)
+            e['offlineActionError'] != null
+                ? Text(
+                    'راجع هذه الحركة في «حالة الحفظ»',
+                    style: TextStyle(color: context.deen.warm),
+                  )
+                : Text(
+                    'طلب ${e['offlineLedgerAction'] == 'void' ? 'الشطب' : 'التأكيد'} محفوظ على الجهاز',
+                    style: TextStyle(fontSize: 12, color: context.deen.muted),
+                  ),
+          if (onVoid != null &&
+              !offlinePending &&
+              !voided &&
+              !actionPending) ...[
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: onVoid,
+                icon: const Icon(Icons.cancel_outlined, size: 18),
+                label: const Text('شطب الحركة'),
               ),
             ),
           ],
-        ),
-        if (voided) ...[
-          const SizedBox(height: 8),
-          Text('مشطوبة — لا تدخل في الرصيد أو التقارير',
-              key: const Key('tc40-voided-label'),
-              style: appText(11, color: const Color(0xFFB42318), weight: FontWeight.w800)),
-          if ((e['voidReason'] ?? '').toString().trim().isNotEmpty)
-            Text('سبب الشطب: ${e['voidReason']}',
-                style: appText(11, color: muted)),
-        ],
-        const SizedBox(height: 8),
-        if (e['kind'] == 'Payment' || amountCents(e['paidNow']) > 0)
-          Text(
-            methods[e['method']] ?? 'وسيلة قديمة',
-            style: appText(10, color: muted),
-          ),
-        if ((e['note'] ?? '').toString().isNotEmpty)
-          Text('${e['note']}', style: appText(11, color: secondaryText)),
-        if ((e['counterpartyName'] ?? '').toString().isNotEmpty)
-          Text(
-            '${e['kind'] == 'Payment' && e['method'] != 'Cash' ? 'اسم صاحب الحوالة' : e['kind'] == 'Payment' ? 'الدافع / المستلم' : 'مستلم البضاعة'}: ${e['counterpartyName']}',
-            style: const TextStyle(fontSize: 12),
-          ),
-        if (supplierInvoice && items.isNotEmpty)
-          Container(
-            margin: const EdgeInsets.only(top: 10),
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF7F8FB),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: lineColor),
+          if (pending && !voided) ...[
+            const SizedBox(height: 8),
+            Text(
+              'بانتظار وصول الحوالة — لم تُحتسب دفعة',
+              style: TextStyle(color: context.deen.warm, fontSize: 12),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final p in items) ...[
-                  Text(
-                    '${quantityText(((p['quantity'] as num) * 1000).round())} ${p['unit']} ${p['name']}',
-                    style: appText(11, weight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${money(p['unitPrice'])} × ${quantityText(((p['quantity'] as num) * 1000).round())} = ${money(p['total'])}',
-                    style: appText(11, color: orange, weight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-              ],
-            ),
-          )
-        else
-          for (final p in items)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                '${p['name']} · ${quantityText(((p['quantity'] as num) * 1000).round())} ${p['unit']} · ${money(p['total'])}',
-                style: const TextStyle(fontSize: 12, color: muted),
-              ),
-            ),
-        if (supplierInvoiceHasPhoto(e))
-          Builder(builder: (context) => Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: OutlinedButton.icon(
-                key: const Key('supplier-invoice-photo-action'),
-                onPressed: () async {
-                  try {
-                    final encoded = e['invoicePhotoBase64'];
-                    // Pending offline invoices include their image bytes in the
-                    // local outbox. Synced invoices are fetched securely by ID.
-                    final bytes = encoded is String && encoded.isNotEmpty
-                        ? base64Decode(encoded)
-                        : await Scope.of(context).api.getInvoicePhoto('${e['id']}');
-                    if (!context.mounted) return;
-                    await Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => SupplierInvoicePhotoScreen(bytes: bytes),
-                      ),
-                    );
-                  } catch (error) {
-                    if (context.mounted) message(context, error);
-                  }
-                },
-                icon: const Icon(Icons.attach_file),
-                label: const Text('عرض صورة الفاتورة الورقية'),
-              ),
-            ),
-          )),
-        if (amountCents(e['discount']) > 0)
-          Text(
-            'الخصم: ${money(e['discount'])}',
-            style: const TextStyle(fontSize: 12),
-          ),
-        if (amountCents(e['paidNow']) > 0)
-          Text(
-            '${supplierInvoice ? 'دفعة فورية للمورد' : 'دفع فوري'}: ${money(e['paidNow'])}',
-            style: const TextStyle(fontSize: 12),
-          ),
-        // Local projections carry a status in createdByName, not a person.
-        if (!offlinePending && (e['createdByName'] ?? '').toString().isNotEmpty)
-          Text(
-            'سجّلها: ${e['createdByName']}',
-            style: const TextStyle(fontSize: 11, color: muted),
-          ),
-        if (e['balanceAfter'] != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              'الرصيد بعدها: ${money(e['balanceAfter'])}',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-            ),
-          ),
-        if (offlinePending)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: e['offlineBlocked'] == true
-                ? const Text(
-                    'حركة مرفوضة وغير محتسبة. راجعها في مركز المزامنة.',
-                    style: TextStyle(fontSize: 12, color: Color(0xFF8B5800)),
-                  )
-                : const Text(
-                    'محفوظة على الجهاز',
-                    style: TextStyle(fontSize: 12, color: muted),
-                  ),
-          ),
-        if (actionPending)
-          e['offlineActionError'] != null
-              ? const Text('طلب الحركة يحتاج مراجعة في مركز المزامنة',
-                  style: TextStyle(color: Color(0xFF8B5800)))
-              : Text(
-                  'طلب ${e['offlineLedgerAction'] == 'void' ? 'الشطب' : 'التأكيد'} محفوظ على الجهاز',
-                  style: const TextStyle(fontSize: 12, color: muted),
+            if (onConfirm != null && !actionPending && !offlinePending)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton.icon(
+                  onPressed: onConfirm,
+                  icon: const Icon(Icons.check, size: 18),
+                  label: const Text('تأكيد الوصول'),
                 ),
-        if (onVoid != null && !offlinePending && !voided && !actionPending) ...[
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: onVoid,
-              icon: const Icon(Icons.cancel_outlined, size: 18),
-              label: const Text('شطب الحركة'),
-            ),
-          ),
-        ],
-        if (pending && !voided) ...[
-          const SizedBox(height: 8),
-          const Text(
-            'بانتظار وصول الحوالة — لم تُحتسب دفعة',
-            style: TextStyle(color: Color(0xFF8B5800), fontSize: 12),
-          ),
-          if (onConfirm != null && !actionPending && !offlinePending)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: OutlinedButton.icon(
-                onPressed: onConfirm,
-                icon: const Icon(Icons.check, size: 18),
-                label: const Text('تأكيد الوصول'),
               ),
-            ),
+          ],
         ],
-      ],
-    ),
-  );
-}
+      ),
+    );
+  },
+);
 
 void message(BuildContext context, Object text) => ScaffoldMessenger.of(
   context,

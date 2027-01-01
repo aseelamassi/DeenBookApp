@@ -231,7 +231,12 @@ void main() {
     'registration shows a reviewed request and never claims automatic activation',
     (t) async {
       viewport(t, 390);
-      final s = (await t.runAsync(fixture))!;
+      var posted=0;
+      final s = (await t.runAsync(()=>fakeSession(login:false,override:(r){
+        if(r.path!='/api/registration')return null;
+        posted++;
+        return response({'state':'Pending'});
+      })))!;
       await t.pumpWidget(wrap(s, const AccountHelp()));
       await pumpNetwork(t);
       await t.enterText(
@@ -246,6 +251,7 @@ void main() {
         find.widgetWithText(TextFormField, 'رقم الجوال'),
         '0599000001',
       );
+      await t.enterText(find.byKey(const Key('registration-password')),'Testing-1234!');
       t.testTextInput.hide();
       await pumpNetwork(t);
       await t.ensureVisible(find.text('متابعة ←'));
@@ -259,12 +265,20 @@ void main() {
       await t.ensureVisible(find.text('متابعة ←'));
       await t.tap(find.text('متابعة ←'));
       await pumpNetwork(t);
-      expect(find.text('شهر واحد · 60 ₪'), findsOneWidget);
-      await t.ensureVisible(find.text('عرض طلب الاشتراك'));
-      await t.tap(find.text('عرض طلب الاشتراك'));
+      expect(find.text('شهر · 60 ₪'),findsOneWidget);
+      expect(posted,0);
+      final sender=find.widgetWithText(TextField,'اسم صاحب الحوالة');
+      await t.ensureVisible(sender);
+      await t.enterText(sender,'اسم تجريبي');
+      t.testTextInput.hide();
+      final submit=find.text('أرسلت التحويل — إرسال طلب التفعيل');
+      await t.ensureVisible(submit);
+      await t.tap(submit);
       await pumpNetwork(t);
-      expect(find.text('لم يُرسل الطلب'), findsOneWidget);
-      expect(find.textContaining('بقيمة 60 شيكل'), findsOneWidget);
+      expect(posted,1);
+      expect(find.text('طلب اشتراك قيد المراجعة'),findsOneWidget);
+      expect(find.text('بانتظار التحقق من إدارة الخدمة'),findsOneWidget);
+      expect(find.text('تم تفعيل التجربة المجانية'),findsNothing);
       expect(t.takeException(), isNull);
     },
   );
@@ -292,7 +306,7 @@ void main() {
     addTearDown(t.view.resetViewInsets);
     await pumpNetwork(t);
     expect(t.takeException(), isNull);
-    final button = find.text('تأكيد وحفظ المشتريات في دفتر دين ✓');
+    final button = find.text('حفظ الدين');
     expect(t.getBottomRight(button).dy, lessThanOrEqualTo(564));
   });
 }

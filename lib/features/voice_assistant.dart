@@ -329,7 +329,7 @@ class _VoiceAssistantState extends State<_VoiceAssistant> {
   }
 
   String label(VoiceDraft d) => d.kind == 'Payment'
-      ? (d.supplier ? 'سداد مورد' : 'قبض دفعة زبون')
+      ? (d.supplier ? 'دفع للمورد' : 'قبض دفعة')
       : d.kind == 'Return'
       ? (d.supplier ? 'مرتجع مورد' : 'مرتجع زبون')
       : d.supplier
@@ -351,7 +351,7 @@ class _VoiceAssistantState extends State<_VoiceAssistant> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (listening)
-              const Icon(Icons.mic, size: 48, color: Colors.red)
+              Icon(Icons.mic, size: 48, color: context.deen.danger)
             else
               const LinearProgressIndicator(),
             const SizedBox(height: 12),
@@ -458,7 +458,7 @@ class _VoiceAssistantState extends State<_VoiceAssistant> {
                 ),
               const SizedBox(height: 8),
               if (status != null)
-                Text(status!, style: const TextStyle(color: Colors.red)),
+                Text(status!, style: TextStyle(color: context.deen.danger)),
               OutlinedButton.icon(
                 key: const Key('voice-analyze'),
                 onPressed:
@@ -480,9 +480,9 @@ class _VoiceAssistantState extends State<_VoiceAssistant> {
                 const Divider(),
                 Text(
                   label(d),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.bold,
-                    color: navy,
+                    color: context.deen.primary,
                   ),
                 ),
                 Text('الحساب: ${d.party?['name'] ?? 'يحتاج اختيارًا'}'),
@@ -498,11 +498,11 @@ class _VoiceAssistantState extends State<_VoiceAssistant> {
                   ),
                 if (d.warnings.isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     'تحتاج مراجعة',
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
-                      color: Colors.deepOrange,
+                      color: context.deen.warm,
                     ),
                   ),
                   for (final warning in d.warnings)

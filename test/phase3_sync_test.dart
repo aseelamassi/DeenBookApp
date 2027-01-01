@@ -366,7 +366,7 @@ void main() {
       expect(find.textContaining('طلبات مرفوضة 1'), findsOneWidget);
       expect(find.textContaining('أقدم طلب محفوظ'), findsOneWidget);
       expect(find.textContaining('بانتظار تصحيح شاي'), findsOneWidget);
-      final fix = find.text('تصحيح السجل مع الاحتفاظ بروابطه');
+      final fix = find.text('تعديل البيانات');
       await t.ensureVisible(fix);
       await t.tap(fix);
       await t.pumpAndSettle();
@@ -402,7 +402,7 @@ void main() {
         t.testTextInput.hide();
         await t.pumpAndSettle();
         await t.runAsync(() async {
-          await t.tap(find.text('تأكيد وحفظ الدفعة في دفتر دين ✓'));
+          await t.tap(find.text('حفظ الدفعة'));
           await Future<void>.delayed(const Duration(milliseconds: 100));
         });
         await t.pumpAndSettle();

@@ -30,10 +30,11 @@ class CreditLimitStatus {
   bool get needsWarning =>
       level == CreditLimitLevel.near || level == CreditLimitLevel.exceeded;
   String get label => switch (level) {
-    CreditLimitLevel.unlimited => 'حساب مفتوح (بلا سقف)',
-    CreditLimitLevel.normal => 'ضمن سقف الدين',
-    CreditLimitLevel.near => 'اقترب من السقف 🔴',
-    CreditLimitLevel.exceeded => 'تجاوز سقف الدين ⚠️',
+    CreditLimitLevel.unlimited => 'بدون حدّ للدين',
+    CreditLimitLevel.normal => 'ضمن حدّ الدين',
+    CreditLimitLevel.near => 'اقترب من الحدّ',
+    CreditLimitLevel.exceeded =>
+      excess > 0 ? 'تجاوز حدّ الدين' : 'بلغ حدّ الدين',
   };
 }
 

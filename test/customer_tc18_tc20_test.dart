@@ -9,7 +9,7 @@ import 'package:deenbook/features/catalog.dart';
 import 'package:deenbook/main.dart';
 import 'package:deenbook/ui/credit_limit.dart';
 import 'package:deenbook/ui/theme.dart';
-import 'package:deenbook/ui/widgets.dart';
+import 'package:deenbook/ui/account_row.dart';
 import 'support/fakes.dart';
 import 'support/network_frames.dart';
 
@@ -111,7 +111,7 @@ void main() {
     },
   );
 
-  testWidgets('TC-18 warning is shown once and border surrounds entire card',
+  testWidgets('TC-18 limit warning stays visible once, full breakdown in action sheet',
       (tester) async {
     tester.view.physicalSize = const Size(390, 900);
     tester.view.devicePixelRatio = 1;
@@ -121,32 +121,14 @@ void main() {
     await tester.pumpWidget(wrap(session));
     await pumpNetwork(tester);
 
-    expect(find.text('اقترب من السقف 🔴'), findsOneWidget);
-    final accountSurface = tester.widget<Surface>(
-      find.ancestor(
-        of: find.text('أحمد محمود'),
-        matching: find.byType(Surface),
-      ).first,
-    );
-    expect(accountSurface.borderColor, creditRose);
-    expect(accountSurface.borderWidth, 2);
-    // No second red warning outline should appear inside the outer card.
-    // The balance area may keep a tinted background, but not a border.
-    final balanceAreas = find
-        .ancestor(of: find.text('عليه دين'), matching: find.byType(Container))
-        .evaluate()
-        .map((element) => element.widget)
-        .whereType<Container>()
-        .where((container) =>
-            container.decoration is BoxDecoration &&
-            (container.decoration! as BoxDecoration).color == creditRosePale);
-    expect(balanceAreas, isNotEmpty);
-    for (final area in balanceAreas) {
-      final decoration = area.decoration! as BoxDecoration;
-      expect(decoration.border, isNull,
-          reason: 'Only the outer customer card should have a warning border');
-    }
-    expect(find.text('عليه دين'), findsOneWidget);
+    expect(find.text('اقترب من الحدّ'),findsOneWidget);
+    expect(find.byType(CreditLimitGauge),findsNothing);
+    expect(find.text('عليه دين'),findsOneWidget);
+    expect(find.text('تسجيل دين'),findsNothing);
+    expect(tester.getSize(find.byType(AccountRow)).height,lessThan(100));
+    await tester.tap(find.byType(AccountRow));
+    await pumpNetwork(tester);
+    expect(find.byType(CreditLimitGauge),findsOneWidget);
     expect(find.text('تسجيل دين'), findsOneWidget);
     expect(find.text('قبض دفعة'), findsOneWidget);
     expect(find.text('كشف الحساب'), findsOneWidget);

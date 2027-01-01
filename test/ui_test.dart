@@ -56,13 +56,13 @@ void main() {
     final s = (await t.runAsync(() => fakeSession(login: false)))!;
     await t.pumpWidget(DeenBookApp(session: s));
     await pumpNetwork(t);
-    expect(find.text('أهلاً برجعتك'), findsOneWidget);
+    expect(find.text('أهلًا بعودتك'), findsOneWidget);
     expect(find.text('نظرة على محلك'), findsNothing);
     await expectLater(
       find.byType(Scaffold).first,
       matchesGoldenFile('goldens/login.png'),
     );
-    await t.tap(find.text('تسجيل الدخول إلى دفتر دين'));
+    await t.tap(find.text('تسجيل الدخول'));
     await pumpNetwork(t);
     expect(
       find.text('أدخل رقم الجوال'),
@@ -83,7 +83,7 @@ void main() {
       expect(t.takeException(), isNull);
       await t.tap(find.text('الموردون'));
       await pumpNetwork(t);
-      expect(find.text('ابدأ بإضافة مورد جديد.'), findsOneWidget);
+      expect(find.text('أضف أول مورد لتبدأ.'), findsOneWidget);
       expect(t.takeException(), isNull);
     });
   }

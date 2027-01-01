@@ -1,3 +1,4 @@
+import '../ui/appearance.dart';
 import 'privacy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -36,7 +37,7 @@ class Plans extends StatelessWidget {
   final int selected;
   final ValueChanged<int> select;
   @override
-  Widget build(BuildContext c) => Row(
+  Widget build(BuildContext context) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       for (final i in [1, 3]) ...[
@@ -51,10 +52,14 @@ class Plans extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: selected == i ? lavender : Colors.white,
+                  color: selected == i
+                      ? context.deen.soft
+                      : context.deen.surface,
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(
-                    color: selected == i ? navy : lineColor,
+                    color: selected == i
+                        ? context.deen.primary
+                        : context.deen.edge,
                     width: selected == i ? 2 : 1,
                   ),
                 ),
@@ -73,7 +78,7 @@ class Plans extends StatelessWidget {
                           selected == i
                               ? Icons.radio_button_checked
                               : Icons.radio_button_off,
-                          color: navy,
+                          color: context.deen.primary,
                           size: 18,
                         ),
                       ],
@@ -82,13 +87,15 @@ class Plans extends StatelessWidget {
                     FittedBox(child: amount(i == 1 ? 60 : 150, size: 30)),
                     Text(
                       i == 1 ? 'شيكل / شهر' : 'شيكل / 3 أشهر',
-                      style: appText(10, color: secondaryText),
+                      style: appText(10, color: context.deen.secondary),
                     ),
                     const SizedBox(height: 12),
                     SoftTag(
                       i == 1 ? 'مرونة شهرية' : 'الأوفر · خصم 30 ₪',
-                      color: i == 1 ? navy : orange,
-                      background: i == 1 ? lavender : paleOrange,
+                      color: i == 1 ? context.deen.primary : context.deen.warm,
+                      background: i == 1
+                          ? context.deen.soft
+                          : context.deen.peach,
                     ),
                   ],
                 ),
@@ -140,7 +147,10 @@ class _AccountHelpState extends State<AccountHelp> {
       setState(() => error = 'اسم صاحب الحوالة مطلوب');
       return;
     }
-    setState(() { busy = true; error = null; });
+    setState(() {
+      busy = true;
+      error = null;
+    });
     try {
       final s = Scope.of(context);
       final result = paidRegistrationCreated
@@ -189,13 +199,17 @@ class _AccountHelpState extends State<AccountHelp> {
           await navigator.push(success);
         }
       } else {
-        await Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (_) => _PendingActivationPreview(
-            shop: name.text.trim(), owner: owner.text.trim(),
-            months: selected, sender: sender.text.trim(),
-            destination: paymentDestination,
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => _PendingActivationPreview(
+              shop: name.text.trim(),
+              owner: owner.text.trim(),
+              months: selected,
+              sender: sender.text.trim(),
+              destination: paymentDestination,
+            ),
           ),
-        ));
+        );
       }
     } catch (e) {
       if (mounted) setState(() => error = '$e');
@@ -242,7 +256,9 @@ class _AccountHelpState extends State<AccountHelp> {
                                 Container(
                                   height: 4,
                                   decoration: BoxDecoration(
-                                    color: i <= step ? orange : lineColor,
+                                    color: i <= step
+                                        ? context.deen.warm
+                                        : context.deen.edge,
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                 ),
@@ -250,12 +266,18 @@ class _AccountHelpState extends State<AccountHelp> {
                                 Text(
                                   [
                                     'بيانات المحل',
-                                    playConsumptionOnly ? 'التجربة المجانية' : 'اختر الخطة',
-                                    playConsumptionOnly ? 'تأكيد التسجيل' : 'الدفع والتفعيل',
+                                    playConsumptionOnly
+                                        ? 'التجربة المجانية'
+                                        : 'اختر الخطة',
+                                    playConsumptionOnly
+                                        ? 'تأكيد التسجيل'
+                                        : 'الدفع والتفعيل',
                                   ][i],
                                   style: appText(
                                     10,
-                                    color: i == step ? navy : muted,
+                                    color: i == step
+                                        ? context.deen.primary
+                                        : context.deen.muted,
                                     weight: FontWeight.w800,
                                   ),
                                 ),
@@ -273,7 +295,9 @@ class _AccountHelpState extends State<AccountHelp> {
                       : [
                           'افتح دفتر محلك الإلكتروني في دقيقة',
                           'ابدأ بالطريقة التي تناسبك',
-                          playConsumptionOnly ? 'تأكيد إنشاء الحساب' : 'تحويل رسوم الاشتراك وتفعيل المحل',
+                          playConsumptionOnly
+                              ? 'تأكيد إنشاء الحساب'
+                              : 'تحويل رسوم الاشتراك وتفعيل المحل',
                         ][step],
                   style: appText(22, weight: FontWeight.w900),
                 ),
@@ -283,20 +307,31 @@ class _AccountHelpState extends State<AccountHelp> {
                       ? 'تواصل مع إدارة الخدمة لاستعادة الوصول إلى حسابك.'
                       : [
                           'أدخل بيانات المحل ورقم الجوال الذي ستستخدمه للدخول.',
-                          playConsumptionOnly ? 'جرّب دفتر دين 14 يوماً مجاناً.' : 'جرّب دفتر دين 14 يوماً مجاناً، أو اختر اشتراكك.',
-                          playConsumptionOnly ? 'راجع بيانات الحساب قبل التسجيل.' : 'راجع بيانات تحويل الاشتراك. يتطلب التفعيل موافقة الإدارة.',
+                          playConsumptionOnly
+                              ? 'جرّب دفتر دين 14 يوماً مجاناً.'
+                              : 'جرّب دفتر دين 14 يوماً مجاناً، أو اختر اشتراكك.',
+                          playConsumptionOnly
+                              ? 'راجع بيانات الحساب قبل التسجيل.'
+                              : 'راجع بيانات تحويل الاشتراك. يتطلب التفعيل موافقة الإدارة.',
                         ][step],
-                  style: appText(12, color: secondaryText),
+                  style: appText(12, color: context.deen.secondary),
                 ),
                 const SizedBox(height: 24),
                 if (widget.reset) ...[
-                  Text('بعد التحقق من هويتك يساعدك الدعم على استعادة حساب المحل نفسه. لا تحذف التطبيق أو الحساب.',
-                      style: appText(12, color: secondaryText)),
+                  Text(
+                    'بعد التحقق من هويتك يساعدك الدعم على استعادة حساب المحل نفسه. لا تحذف التطبيق أو الحساب.',
+                    style: appText(12, color: context.deen.secondary),
+                  ),
                   const SizedBox(height: 10),
-                  SelectableText(supportNumber, textDirection: TextDirection.ltr,
-                      textAlign: TextAlign.center, style: appText(18, weight: FontWeight.bold)),
+                  SelectableText(
+                    supportNumber,
+                    textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.center,
+                    style: appText(18, weight: FontWeight.bold),
+                  ),
                   OutlinedButton.icon(
-                    onPressed: () => open(context, const TechnicalSupportScreen()),
+                    onPressed: () =>
+                        open(context, const TechnicalSupportScreen()),
                     icon: const Icon(Icons.call_outlined),
                     label: const Text('اتصل بالدعم أو انسخ الرقم'),
                   ),
@@ -332,14 +367,23 @@ class _AccountHelpState extends State<AccountHelp> {
                                   decoration: InputDecoration(
                                     labelText: 'كلمة المرور',
                                     suffixIcon: IconButton(
-                                      onPressed: () => setState(() => passwordHidden = !passwordHidden),
-                                      icon: Icon(passwordHidden ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                                      onPressed: () => setState(
+                                        () => passwordHidden = !passwordHidden,
+                                      ),
+                                      icon: Icon(
+                                        passwordHidden
+                                            ? Icons.visibility_outlined
+                                            : Icons.visibility_off_outlined,
+                                      ),
                                     ),
                                   ),
                                   validator: newPasswordError,
                                 ),
                                 const SizedBox(height: 8),
-                                const Text(passwordRules, style: TextStyle(fontSize: 12)),
+                                const Text(
+                                  passwordRules,
+                                  style: TextStyle(fontSize: 12),
+                                ),
                                 PasswordStrengthIndicator(controller: password),
                               ],
                             ),
@@ -351,25 +395,27 @@ class _AccountHelpState extends State<AccountHelp> {
                 if (!widget.reset && step == 1) ...[
                   InkWell(
                     onTap: paidRegistrationCreated
-                        ? () => message(context,
-                            'تم إنشاء طلب اشتراك مدفوع لهذا المحل؛ يمكنك تعديل بيانات التحويل أو مدة الاشتراك فقط.')
+                        ? () => message(
+                            context,
+                            'تم إنشاء طلب اشتراك مدفوع لهذا المحل؛ يمكنك تعديل بيانات التحويل أو مدة الاشتراك فقط.',
+                          )
                         : () => setState(() => trial = true),
                     borderRadius: BorderRadius.circular(18),
                     child: Container(
                       padding: const EdgeInsets.all(18),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFECFDF5),
+                        color: context.deen.mint,
                         borderRadius: BorderRadius.circular(18),
                         border: Border.all(
-                          color: trial ? green : const Color(0xFFA7F3D0),
+                          color: context.deen.success,
                           width: trial ? 2 : 1,
                         ),
                       ),
                       child: Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.card_giftcard_outlined,
-                            color: green,
+                            color: context.deen.success,
                             size: 32,
                           ),
                           const SizedBox(width: 12),
@@ -381,13 +427,16 @@ class _AccountHelpState extends State<AccountHelp> {
                                   'جرّب مجاناً لمدة 14 يوم',
                                   style: appText(
                                     14,
-                                    color: green,
+                                    color: context.deen.success,
                                     weight: FontWeight.w900,
                                   ),
                                 ),
                                 Text(
                                   'تبدأ التجربة عند إنشاء حسابك',
-                                  style: appText(11, color: green),
+                                  style: appText(
+                                    11,
+                                    color: context.deen.success,
+                                  ),
                                 ),
                               ],
                             ),
@@ -396,7 +445,7 @@ class _AccountHelpState extends State<AccountHelp> {
                             trial
                                 ? Icons.radio_button_checked
                                 : Icons.radio_button_off,
-                            color: green,
+                            color: context.deen.success,
                             size: 20,
                           ),
                         ],
@@ -404,27 +453,41 @@ class _AccountHelpState extends State<AccountHelp> {
                     ),
                   ),
                   if (!playConsumptionOnly) ...[
-                  const SizedBox(height: 20),
-                  const Heading('خطط الاشتراك'),
-                  Plans(
-                    selected: trial ? 0 : selected,
-                    select: (v) => setState(() {
-                      selected = v;
-                      trial = false;
-                    }),
-                  ),
+                    const SizedBox(height: 20),
+                    const Heading('خطط الاشتراك'),
+                    Plans(
+                      selected: trial ? 0 : selected,
+                      select: (v) => setState(() {
+                        selected = v;
+                        trial = false;
+                      }),
+                    ),
                   ],
                 ],
                 if (!widget.reset && step == 2) ...[
-                  Surface(child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(name.text.trim(), style: appText(17, weight: FontWeight.w900)),
-                      Text('${owner.text.trim()} · ${phoneNumber(phone.text) ?? phone.text}', style: appText(12, color: secondaryText)),
-                      const SizedBox(height: 12),
-                      SoftTag(trial ? 'تجربة مجانية · 14 يوماً' : selected == 1 ? 'شهر · 60 ₪' : '3 أشهر · 150 ₪'),
-                    ],
-                  )),
+                  Surface(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          name.text.trim(),
+                          style: appText(17, weight: FontWeight.w900),
+                        ),
+                        Text(
+                          '${owner.text.trim()} · ${phoneNumber(phone.text) ?? phone.text}',
+                          style: appText(12, color: context.deen.secondary),
+                        ),
+                        const SizedBox(height: 12),
+                        SoftTag(
+                          trial
+                              ? 'تجربة مجانية · 14 يوماً'
+                              : selected == 1
+                              ? 'شهر · 60 ₪'
+                              : '3 أشهر · 150 ₪',
+                        ),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 16),
                   if (trial) ...[
                     const _TrialInformation(),
@@ -432,63 +495,82 @@ class _AccountHelpState extends State<AccountHelp> {
                     _PaymentInstructions(
                       sender: sender,
                       destination: paymentDestination,
-                      onDestinationChanged: (value) => setState(() => paymentDestination = value),
+                      onDestinationChanged: (value) =>
+                          setState(() => paymentDestination = value),
                       onReceipt: (encoded, mime) {
                         receiptBase64 = encoded;
                         receiptContentType = mime;
                       },
                     ),
                     const SizedBox(height: 12),
-                    Text('بعد تسجيل الطلب على الخادم يبقى قيد المراجعة حتى يؤكد الأدمن وصول الحوالة.', style: appText(11, color: secondaryText)),
+                    Text(
+                      'يبقى الطلب قيد المراجعة حتى تؤكد الإدارة وصول الحوالة.',
+                      style: appText(11, color: context.deen.secondary),
+                    ),
                   ],
                 ],
                 if (!widget.reset && step == 2 && paidRegistrationCreated) ...[
                   const SizedBox(height: 12),
                   Text(
                     'أنت الآن تعدّل طلب التفعيل الحالي، ولن يتم تسجيل محل أو رقم جوال جديد.',
-                    style: appText(12, color: secondaryText),
+                    style: appText(12, color: context.deen.secondary),
                   ),
                 ],
                 const SizedBox(height: 24),
                 if (error != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: Text(error!, style: const TextStyle(color: Colors.red)),
+                    child: Text(
+                      error!,
+                      style: TextStyle(color: context.deen.danger),
+                    ),
                   ),
                 if (_trialCreated)
-                  BusyButton(label: 'تسجيل الدخول', onPressed: () async {
-                    try {
-                      await Scope.of(context).login(phoneNumber(phone.text)!, password.text);
-                    } catch (e) {
-                      if (mounted) setState(() => error = '$e');
-                    }
-                  })
-                else BusyButton(
-                  busy: busy,
-                  label: widget.reset || step == 2
-                      ? (widget.reset
-                          ? 'طلب استعادة الحساب'
-                          : trial
+                  BusyButton(
+                    label: 'تسجيل الدخول',
+                    onPressed: () async {
+                      try {
+                        await Scope.of(
+                          context,
+                        ).login(phoneNumber(phone.text)!, password.text);
+                      } catch (e) {
+                        if (mounted) setState(() => error = '$e');
+                      }
+                    },
+                  )
+                else
+                  BusyButton(
+                    busy: busy,
+                    label: widget.reset || step == 2
+                        ? (widget.reset
+                              ? 'طلب استعادة الحساب'
+                              : trial
                               ? 'طلب بدء تجربة مجانية'
                               : paidRegistrationCreated
-                                  ? 'حفظ تعديلات طلب التفعيل'
-                                  : 'أرسلت التحويل — إرسال طلب التفعيل')
-                      : 'متابعة ←',
-                  onPressed: () async {
-                    if ((widget.reset || step == 0) &&
-                        !form.currentState!.validate()) {
-                      return;
-                    }
-                    if (widget.reset) {
-                      await contact(context, request, supportPhone: supportNumber);
-                    } else if (step == 2) {
-                      await submitRegistration();
-                    } else {
-                      setState(() => step++);
-                    }
-                  },
-                ),
-                if (!_trialCreated && !widget.reset && step > (paidRegistrationCreated ? 1 : 0))
+                              ? 'حفظ تعديلات طلب التفعيل'
+                              : 'أرسلت التحويل — إرسال طلب التفعيل')
+                        : 'متابعة ←',
+                    onPressed: () async {
+                      if ((widget.reset || step == 0) &&
+                          !form.currentState!.validate()) {
+                        return;
+                      }
+                      if (widget.reset) {
+                        await contact(
+                          context,
+                          request,
+                          supportPhone: supportNumber,
+                        );
+                      } else if (step == 2) {
+                        await submitRegistration();
+                      } else {
+                        setState(() => step++);
+                      }
+                    },
+                  ),
+                if (!_trialCreated &&
+                    !widget.reset &&
+                    step > (paidRegistrationCreated ? 1 : 0))
                   TextButton(
                     onPressed: busy ? null : () => setState(() => step--),
                     child: const Text('رجوع للخطوة السابقة'),
@@ -499,7 +581,7 @@ class _AccountHelpState extends State<AccountHelp> {
                       ? 'لن نطلب كلمة مرورك في رسالة.'
                       : 'لا تشارك كلمة مرورك مع أي شخص، حتى مع الدعم الفني.',
                   textAlign: TextAlign.center,
-                  style: appText(11, color: muted),
+                  style: appText(11, color: context.deen.muted),
                 ),
               ],
             ),
@@ -534,7 +616,10 @@ class _PaymentInstructionsState extends State<_PaymentInstructions> {
   Future<void> chooseReceipt() async {
     try {
       final image = await ImagePicker().pickImage(
-        source: ImageSource.gallery, maxWidth: 1600, imageQuality: 75);
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        imageQuality: 75,
+      );
       if (image == null) return;
       final bytes = await image.readAsBytes();
       if (bytes.length > 2 * 1024 * 1024) {
@@ -542,7 +627,8 @@ class _PaymentInstructionsState extends State<_PaymentInstructions> {
         return;
       }
       final mime = image.name.toLowerCase().endsWith('.png')
-          ? 'image/png' : 'image/jpeg';
+          ? 'image/png'
+          : 'image/jpeg';
       if (!mounted) return;
       widget.onReceipt(base64Encode(bytes), mime);
       setState(() => chosenImage = image.name);
@@ -556,11 +642,15 @@ class _PaymentInstructionsState extends State<_PaymentInstructions> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('تحويل رسوم الاشتراك وتفعيل المحل',
-            style: appText(17, weight: FontWeight.w900)),
+        Text(
+          'تحويل رسوم الاشتراك وتفعيل المحل',
+          style: appText(17, weight: FontWeight.w900),
+        ),
         const SizedBox(height: 8),
-        Text('أولاً: اختر وجهة التحويل',
-            style: appText(13, weight: FontWeight.w800)),
+        Text(
+          'أولاً: اختر وجهة التحويل',
+          style: appText(13, weight: FontWeight.w800),
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -578,33 +668,48 @@ class _PaymentInstructionsState extends State<_PaymentInstructions> {
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: lavender,
+            color: context.deen.soft,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: lineColor),
+            border: Border.all(color: context.deen.edge),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('بيانات صاحب التطبيق لاستلام رسوم الاشتراك',
-                  style: appText(13, weight: FontWeight.w900)),
+              Text(
+                'بيانات صاحب التطبيق لاستلام رسوم الاشتراك',
+                style: appText(13, weight: FontWeight.w900),
+              ),
               const SizedBox(height: 6),
-              _copyLine(context, 'اسم صاحب الحساب المستلم', 'لؤي محمد أبو زعنونة'),
-              _copyLine(context, 'رقم الجوال (بنك فلسطين، PalPay، جوال بي)', '0594301646'),
-              _copyLine(context, 'آيبان بنك فلسطين (للتحويل البنكي فقط)',
-                  'PS92PALS045310978160993000000'),
+              _copyLine(
+                context,
+                'اسم صاحب الحساب المستلم',
+                'لؤي محمد أبو زعنونة',
+              ),
+              _copyLine(
+                context,
+                'رقم الجوال (بنك فلسطين، PalPay، جوال بي)',
+                '0594301646',
+              ),
+              _copyLine(
+                context,
+                'آيبان بنك فلسطين (للتحويل البنكي فقط)',
+                'PS92PALS045310978160993000000',
+              ),
               const SizedBox(height: 6),
               Text(
                 widget.destination == 'bank'
                     ? 'استخدم بيانات بنك فلسطين للتحويل البنكي.'
                     : 'للتحويل عبر ${_paymentDestinationLabel(widget.destination)} استخدم رقم الجوال الظاهر أعلاه، وتحقق من اسم المستلم في خدمة التحويل قبل الإرسال.',
-                style: appText(11, color: secondaryText),
+                style: appText(11, color: context.deen.secondary),
               ),
             ],
           ),
         ),
         const SizedBox(height: 14),
-        Text('ثانياً: اسم صاحب الحوالة',
-            style: appText(12, weight: FontWeight.w800)),
+        Text(
+          'ثانياً: اسم صاحب الحوالة',
+          style: appText(12, weight: FontWeight.w800),
+        ),
         const SizedBox(height: 6),
         TextField(
           controller: widget.sender,
@@ -615,140 +720,223 @@ class _PaymentInstructionsState extends State<_PaymentInstructions> {
           ),
         ),
         const SizedBox(height: 8),
-        Text('ستُرسل وجهة التحويل واسم صاحبه إلى لوحة الإدارة للتحقق من الحوالة يدوياً.',
-            style: appText(11, color: secondaryText)),
+        Text(
+          'ستُرسل وجهة التحويل واسم صاحبه إلى لوحة الإدارة للتحقق من الحوالة يدوياً.',
+          style: appText(11, color: context.deen.secondary),
+        ),
         const SizedBox(height: 12),
-        Text('ثالثاً: صورة إشعار التحويل (اختياري)',
-            style: appText(12, weight: FontWeight.w800)),
+        Text(
+          'ثالثاً: صورة إشعار التحويل (اختياري)',
+          style: appText(12, weight: FontWeight.w800),
+        ),
         OutlinedButton.icon(
           onPressed: chooseReceipt,
           icon: const Icon(Icons.add_photo_alternate_outlined),
-          label: Text(chosenImage == null
-              ? 'إرفاق صورة إشعار التحويل' : 'تم اختيار الصورة · تغيير'),
+          label: Text(
+            chosenImage == null
+                ? 'إرفاق صورة إشعار التحويل'
+                : 'تم اختيار الصورة · تغيير',
+          ),
         ),
         if (chosenImage != null)
-          Text(chosenImage!, style: appText(11, color: secondaryText)),
+          Text(chosenImage!, style: appText(11, color: context.deen.secondary)),
       ],
     ),
   );
 
-  Widget _copyLine(BuildContext context, String title, String value) =>
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
-        child: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: appText(11, color: secondaryText)),
-                    SelectableText(
-                      value,
-                      textDirection: value.startsWith('PS') || value.startsWith('05')
-                          ? TextDirection.ltr : TextDirection.rtl,
-                      style: appText(12, weight: FontWeight.w900),
-                    ),
-                  ],
+  Widget _copyLine(BuildContext context, String title, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: context.deen.surface,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: appText(11, color: context.deen.secondary)),
+                SelectableText(
+                  value,
+                  textDirection:
+                      value.startsWith('PS') || value.startsWith('05')
+                      ? TextDirection.ltr
+                      : TextDirection.rtl,
+                  style: appText(12, weight: FontWeight.w900),
                 ),
-              ),
-              IconButton(
-                tooltip: 'نسخ $title',
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: value));
-                  if (context.mounted) message(context, 'تم النسخ');
-                },
-                icon: const Icon(Icons.copy_outlined),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-      );
+          IconButton(
+            tooltip: 'نسخ $title',
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: value));
+              if (context.mounted) message(context, 'تم النسخ');
+            },
+            icon: const Icon(Icons.copy_outlined),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _TrialActivatedScreen extends StatelessWidget {
-  const _TrialActivatedScreen({required this.start, required this.end,
-    required this.phone, required this.password});
+  const _TrialActivatedScreen({
+    required this.start,
+    required this.end,
+    required this.phone,
+    required this.password,
+  });
   final String start, end, phone, password;
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('تم تفعيل التجربة المجانية')),
-    body: Width(child: ListView(padding: const EdgeInsets.all(20), children: [
-      const Icon(Icons.check_circle_outline_rounded, color: green, size: 74),
-      const SizedBox(height: 20),
-      Text('حساب محلك جاهز!', textAlign: TextAlign.center,
-        style: appText(25, weight: FontWeight.w900)),
-      const SizedBox(height: 12),
-      Text('يمكنك استخدام دفتر دين مجاناً لمدة 14 يوماً.',
-        textAlign: TextAlign.center),
-      const SizedBox(height: 18),
-      Surface(child: Column(children: [
-        Text('تاريخ البدء: ${start.split('T').first}'),
-        Text('تاريخ الانتهاء: ${end.split('T').first}'),
-      ])),
-      const SizedBox(height: 18),
-      BusyButton(label: 'البدء باستخدام التطبيق', onPressed: () async {
-        try {
-          await Scope.of(context).login(phone, password);
-        } catch (e) { if (context.mounted) message(context, '$e'); }
-      }),
-      const SizedBox(height: 12),
-      OutlinedButton(onPressed: () async {
-        try {
-          await Scope.of(context).loginForWorkerSetup(phone, password);
-        } catch (e) { if (context.mounted) message(context, '$e'); }
-      }, child: const Text('إضافة عاملين')),
-    ])),
+    body: Width(
+      child: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Icon(
+            Icons.check_circle_outline_rounded,
+            color: context.deen.success,
+            size: 74,
+          ),
+          const SizedBox(height: 20),
+          Text(
+            'حساب محلك جاهز!',
+            textAlign: TextAlign.center,
+            style: appText(25, weight: FontWeight.w900),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'يمكنك استخدام دفتر دين مجاناً لمدة 14 يوماً.',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 18),
+          Surface(
+            child: Column(
+              children: [
+                Text('تاريخ البدء: ${start.split('T').first}'),
+                Text('تاريخ الانتهاء: ${end.split('T').first}'),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          BusyButton(
+            label: 'البدء باستخدام التطبيق',
+            onPressed: () async {
+              try {
+                await Scope.of(context).login(phone, password);
+              } catch (e) {
+                if (context.mounted) message(context, '$e');
+              }
+            },
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton(
+            onPressed: () async {
+              try {
+                await Scope.of(context).loginForWorkerSetup(phone, password);
+              } catch (e) {
+                if (context.mounted) message(context, '$e');
+              }
+            },
+            child: const Text('إضافة عاملين'),
+          ),
+        ],
+      ),
+    ),
   );
 }
 
 class _TrialInformation extends StatelessWidget {
   const _TrialInformation();
   @override
-  Widget build(BuildContext context) => Surface(child: Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text('تجربة مجانية لمدة 14 يوماً', style: appText(18, weight: FontWeight.w900, color: green)),
-      const Text('سيظهر تاريخ البداية والانتهاء فور تأكيد إنشاء الحساب من الخادم.'),
-      const SizedBox(height: 10),
-      Text('بعد إنشاء الحساب ستظهر صفحة التأكيد مع زري البدء وإضافة العاملين.',
-        style: appText(11, color: secondaryText)),
-    ],
-  ));
+  Widget build(BuildContext context) => Surface(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'تجربة مجانية لمدة 14 يوماً',
+          style: appText(
+            18,
+            weight: FontWeight.w900,
+            color: context.deen.success,
+          ),
+        ),
+        const Text(
+          'ستظهر تواريخ التجربة بعد تأكيد إنشاء الحساب.',
+        ),
+        const SizedBox(height: 10),
+        Text(
+          'بعد إنشاء الحساب ستظهر صفحة التأكيد مع زري البدء وإضافة العاملين.',
+          style: appText(11, color: context.deen.secondary),
+        ),
+      ],
+    ),
+  );
 }
 
 /// Status preview; never claim that the server received or approved payment.
 class _PendingActivationPreview extends StatelessWidget {
-  const _PendingActivationPreview({required this.shop, required this.owner,
-    required this.months, required this.sender, required this.destination});
+  const _PendingActivationPreview({
+    required this.shop,
+    required this.owner,
+    required this.months,
+    required this.sender,
+    required this.destination,
+  });
   final String shop, owner, sender, destination;
   final int months;
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('متابعة طلب التفعيل')),
-    body: Width(child: ListView(padding: const EdgeInsets.all(20), children: [
-      const Icon(Icons.hourglass_empty_rounded, color: orange, size: 52),
-      const SizedBox(height: 16),
-      Text('طلب اشتراك قيد المراجعة', textAlign: TextAlign.center, style: appText(23, weight: FontWeight.w900)),
-      const SizedBox(height: 10),
-      Text('تم حفظ طلبك على الخادم، لكن لم يتم تأكيد وصول الحوالة بعد. ستفعّل إدارة الخدمة اشتراكك بعد التحقق.', textAlign: TextAlign.center, style: appText(12, color: secondaryText)),
-      const SizedBox(height: 20),
-      Surface(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('المحل: $shop'),
-        Text('المالك: $owner'),
-        Text('الخطة: ${months == 1 ? 'شهر · 60 ₪' : '3 أشهر · 150 ₪'}'),
-        Text('وجهة التحويل: ${_paymentDestinationLabel(destination)}'),
-        if (sender.isNotEmpty) Text('اسم صاحب الحوالة: $sender'),
-        const SizedBox(height: 10),
-        const SoftTag('بانتظار التحقق من إدارة الخدمة'),
-      ])),
-      OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('تعديل معلومات التحويل')),
-    ])),
+    body: Width(
+      child: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Icon(
+            Icons.hourglass_empty_rounded,
+            color: context.deen.warm,
+            size: 52,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'طلب اشتراك قيد المراجعة',
+            textAlign: TextAlign.center,
+            style: appText(23, weight: FontWeight.w900),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'استلمنا طلبك. سنفعّل اشتراكك بعد التأكد من وصول الحوالة.',
+            textAlign: TextAlign.center,
+            style: appText(12, color: context.deen.secondary),
+          ),
+          const SizedBox(height: 20),
+          Surface(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('المحل: $shop'),
+                Text('المالك: $owner'),
+                Text('الخطة: ${months == 1 ? 'شهر · 60 ₪' : '3 أشهر · 150 ₪'}'),
+                Text('وجهة التحويل: ${_paymentDestinationLabel(destination)}'),
+                if (sender.isNotEmpty) Text('اسم صاحب الحوالة: $sender'),
+                const SizedBox(height: 10),
+                const SoftTag('بانتظار التحقق من إدارة الخدمة'),
+              ],
+            ),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('تعديل معلومات التحويل'),
+          ),
+        ],
+      ),
+    ),
   );
 }
 
@@ -772,8 +960,13 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => loadActivation());
   }
+
   @override
-  void dispose() { sender.dispose(); super.dispose(); }
+  void dispose() {
+    sender.dispose();
+    super.dispose();
+  }
+
   Future<void> loadActivation({bool requirePending = false}) async {
     if (!mounted) return;
     setState(() {
@@ -783,17 +976,23 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     try {
       final api = Scope.of(context).api;
       final result = requirePending
-          ? await api.request('GET', '/api/subscription/activation', forceOnline: true)
+          ? await api.request(
+              'GET',
+              '/api/subscription/activation',
+              forceOnline: true,
+            )
           : await api.get('/api/subscription/activation');
       if (!mounted) return;
       final raw = result['request'];
       final request = raw is Map<String, dynamic>
           ? raw
           : raw is Map
-              ? Map<String, dynamic>.from(raw)
-              : null;
+          ? Map<String, dynamic>.from(raw)
+          : null;
       if (requirePending && request?['status'] != 'Pending') {
-        throw ApiFailure('تغيّرت حالة الطلب. حدّث حالة الاشتراك قبل إرسال طلب آخر.');
+        throw ApiFailure(
+          'تغيّرت حالة الطلب. حدّث حالة الاشتراك قبل إرسال طلب آخر.',
+        );
       }
       setState(() {
         activationRequest = request;
@@ -834,36 +1033,54 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     child: ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        const Icon(Icons.hourglass_empty_rounded, color: orange, size: 54),
+        Icon(Icons.hourglass_empty_rounded, color: context.deen.warm, size: 54),
         const SizedBox(height: 16),
-        Text('طلب اشتراك قيد المراجعة',
-            textAlign: TextAlign.center,
-            style: appText(23, weight: FontWeight.w900)),
+        Text(
+          'طلب اشتراك قيد المراجعة',
+          textAlign: TextAlign.center,
+          style: appText(23, weight: FontWeight.w900),
+        ),
         const SizedBox(height: 10),
-        Text('تم استلام طلب تفعيل المحل. بانتظار تأكيد الحوالة وموافقة الإدارة، ولا تحتاج إلى اختيار باقة أو إرسال طلب جديد.',
-            textAlign: TextAlign.center,
-            style: appText(12, color: secondaryText)),
+        Text(
+          'تم استلام طلب تفعيل المحل. بانتظار تأكيد الحوالة وموافقة الإدارة، ولا تحتاج إلى اختيار باقة أو إرسال طلب جديد.',
+          textAlign: TextAlign.center,
+          style: appText(12, color: context.deen.secondary),
+        ),
         const SizedBox(height: 18),
         Surface(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('المحل: ${s.shopName}', style: appText(13, weight: FontWeight.w800)),
-              if (DateTime.tryParse('${activationRequest?['createdAt']}') != null) ...[
+              Text(
+                'المحل: ${s.shopName}',
+                style: appText(13, weight: FontWeight.w800),
+              ),
+              if (DateTime.tryParse('${activationRequest?['createdAt']}') !=
+                  null) ...[
                 const SizedBox(height: 8),
-                Text('وقت الطلب: ${dateTimeStamp(activationRequest!['createdAt'])}'),
+                Text(
+                  'وقت الطلب: ${dateTimeStamp(activationRequest!['createdAt'])}',
+                ),
               ],
               if (activationRequest?['months'] is num) ...[
                 const SizedBox(height: 8),
-                Text('الخطة: ${(activationRequest!['months'] as num).toInt() == 1 ? 'شهر واحد · 60 ₪' : '3 أشهر · 150 ₪'}'),
+                Text(
+                  'الخطة: ${(activationRequest!['months'] as num).toInt() == 1 ? 'شهر واحد · 60 ₪' : '3 أشهر · 150 ₪'}',
+                ),
               ],
-              if ('${activationRequest?['senderName'] ?? ''}'.trim().isNotEmpty) ...[
+              if ('${activationRequest?['senderName'] ?? ''}'
+                  .trim()
+                  .isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text('اسم صاحب الحوالة: ${activationRequest!['senderName']}'),
               ],
-              if ('${activationRequest?['destination'] ?? ''}'.trim().isNotEmpty) ...[
+              if ('${activationRequest?['destination'] ?? ''}'
+                  .trim()
+                  .isNotEmpty) ...[
                 const SizedBox(height: 8),
-                Text('وجهة التحويل: ${_paymentDestinationLabel(activationRequest!['destination'].toString())}'),
+                Text(
+                  'وجهة التحويل: ${_paymentDestinationLabel(activationRequest!['destination'].toString())}',
+                ),
               ],
               const SizedBox(height: 12),
               const SoftTag('بانتظار موافقة الإدارة'),
@@ -887,19 +1104,26 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     child: ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        const Icon(Icons.error_outline_rounded, color: orange, size: 48),
+        Icon(Icons.error_outline_rounded, color: context.deen.warm, size: 48),
         const SizedBox(height: 12),
-        Text('تعذّر التحقق من حالة طلب الاشتراك',
-            textAlign: TextAlign.center,
-            style: appText(20, weight: FontWeight.w900)),
+        Text(
+          'تعذّر التحقق من حالة طلب الاشتراك',
+          textAlign: TextAlign.center,
+          style: appText(20, weight: FontWeight.w900),
+        ),
         const SizedBox(height: 10),
-        Text('لن نطلب منك اختيار باقة جديدة قبل معرفة حالة طلب التفعيل الموجود.',
-            textAlign: TextAlign.center,
-            style: appText(12, color: secondaryText)),
+        Text(
+          'لن نطلب منك اختيار باقة جديدة قبل معرفة حالة طلب التفعيل الموجود.',
+          textAlign: TextAlign.center,
+          style: appText(12, color: context.deen.secondary),
+        ),
         const SizedBox(height: 12),
         if (activationError != null)
-          Text(activationError!, textAlign: TextAlign.center,
-              style: appText(11, color: secondaryText)),
+          Text(
+            activationError!,
+            textAlign: TextAlign.center,
+            style: appText(11, color: context.deen.secondary),
+          ),
         const SizedBox(height: 16),
         BusyButton(
           label: 'إعادة التحقق',
@@ -938,9 +1162,11 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
       // The successful POST is the authoritative confirmation that the
       // renewal request was saved. Do not wait for a second GET before
       // displaying the full pending-review page: it may be stale or fail.
-      if (result is! Map ||
-          '${result['status']}'.toLowerCase() != 'pending') {
-        message(context, 'لم يؤكد الخادم أن طلب الاشتراك قيد المراجعة. تحقّق من حالة الطلب قبل إعادة الإرسال.');
+      if (result is! Map || '${result['status']}'.toLowerCase() != 'pending') {
+        message(
+          context,
+          'لم نتأكد من وصول الطلب. راجع حالة الاشتراك قبل إرساله مرة أخرى.',
+        );
         return;
       }
       setState(() {
@@ -965,29 +1191,53 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
       } else {
         message(context, e);
       }
-    } catch (e) { if (mounted) message(context, e); }
-    finally { if (mounted) setState(() => busy = false); }
+    } catch (e) {
+      if (mounted) message(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
+
   @override
   Widget build(BuildContext context) {
     final s = Scope.of(context);
     if (playConsumptionOnly) {
-      return Scaffold(appBar: AppBar(title: const Text('حالة الاشتراك'), automaticallyImplyLeading: !widget.gate),
-        body: Width(max: 480, child: ListView(padding: const EdgeInsets.all(20), children: [
-          Heading(s.active ? 'الاشتراك فعّال' : 'الاشتراك غير فعّال'),
-          Text(s.shopName),
-          Text('صالح حتى ${day(s.status?['paidUntil'])}'),
-          const Text('يمكن استخدام الحسابات ذات الاشتراك الفعّال. بياناتك محفوظة.'),
-          const SizedBox(height: 16),
-          BusyButton(label: 'تحديث حالة الحساب', busy: busy, onPressed: refreshActivation),
-          const PrivacyLinks(),
-          TextButton(onPressed: signOut, child: const Text('تسجيل الخروج')),
-        ])));
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('حالة الاشتراك'),
+          automaticallyImplyLeading: !widget.gate,
+        ),
+        body: Width(
+          max: 480,
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              Heading(s.active ? 'الاشتراك فعّال' : 'الاشتراك غير فعّال'),
+              Text(s.shopName),
+              Text('صالح حتى ${day(s.status?['paidUntil'])}'),
+              const Text(
+                'يمكن استخدام الحسابات ذات الاشتراك الفعّال. بياناتك محفوظة.',
+              ),
+              const SizedBox(height: 16),
+              BusyButton(
+                label: 'تحديث حالة الحساب',
+                busy: busy,
+                onPressed: refreshActivation,
+              ),
+              const PrivacyLinks(),
+              TextButton(onPressed: signOut, child: const Text('تسجيل الخروج')),
+            ],
+          ),
+        ),
+      );
     }
     return Scaffold(
       appBar: AppBar(
-        title: Text(activationStatus == 'Pending'
-            ? 'متابعة طلب التفعيل' : 'الاشتراك والتجديد'),
+        title: Text(
+          activationStatus == 'Pending'
+              ? 'متابعة طلب التفعيل'
+              : 'الاشتراك والتجديد',
+        ),
         automaticallyImplyLeading: !widget.gate,
       ),
       body: checkingActivation
@@ -997,95 +1247,108 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
           : activationError != null
           ? activationLoadFailure()
           : Width(
-        max: 480,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Surface(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              max: 480,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
                 children: [
-                  Icon(
-                    Icons.workspace_premium_outlined,
-                    size: 40,
-                    color: s.active ? navy : orange,
+                  Surface(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.workspace_premium_outlined,
+                          size: 40,
+                          color: s.active
+                              ? context.deen.primary
+                              : context.deen.warm,
+                        ),
+                        const SizedBox(height: 12),
+                        Heading(
+                          s.isTrial && s.active
+                              ? 'تجربتك المجانية فعّالة'
+                              : s.active
+                              ? 'اشتراكك فعّال'
+                              : s.status?['suspended'] == true
+                              ? 'الحساب موقوف'
+                              : 'جدّد اشتراكك للمتابعة',
+                        ),
+                        Text(s.shopName),
+                        Text(
+                          s.isTrial
+                              ? 'متبقي ${s.trialDaysRemaining} يوم من التجربة — تنتهي ${day(s.status?['paidUntil'])}'
+                              : 'صالح حتى ${day(s.status?['paidUntil'])}',
+                          style: TextStyle(color: context.deen.muted),
+                        ),
+                        if (!s.active) ...[
+                          const Text(
+                            'بيانات المحل والزبائن والحركات محفوظة، ويمكنك تجديد الاشتراك دون إنشاء حساب جديد.',
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'خطوات التجديد',
+                            style: appText(12, weight: FontWeight.w900),
+                          ),
+                          const Text(
+                            '1. اختر مدة الاشتراك المناسبة.\n'
+                            '2. حوّل الرسوم وأدخل معلومات الحوالة.\n'
+                            '3. أرسل الطلب، ثم تابع مراجعته حتى موافقة الإدارة.',
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const Heading('اختر مدة الاشتراك'),
+                  Plans(
+                    selected: selected,
+                    select: (v) => setState(() => selected = v),
+                  ),
+                  const SizedBox(height: 20),
+                  _PaymentInstructions(
+                    sender: sender,
+                    destination: paymentDestination,
+                    onDestinationChanged: (value) =>
+                        setState(() => paymentDestination = value),
+                    onReceipt: (encoded, mime) {
+                      receiptBase64 = encoded;
+                      receiptContentType = mime;
+                    },
                   ),
                   const SizedBox(height: 12),
-                  Heading(
-                    s.isTrial && s.active
-                        ? 'تجربتك المجانية فعّالة'
-                        : s.active
-                        ? 'اشتراكك فعّال'
-                        : s.status?['suspended'] == true
-                        ? 'الحساب موقوف'
-                        : 'جدّد اشتراكك للمتابعة',
+                  BusyButton(
+                    label: 'أرسلت التحويل — إرسال طلب التفعيل',
+                    busy: busy,
+                    onPressed: requestRenewal,
                   ),
-                  Text(s.shopName),
+                  const SizedBox(height: 10),
                   Text(
-                    s.isTrial
-                        ? 'متبقي ${s.trialDaysRemaining} يوم من التجربة — تنتهي ${day(s.status?['paidUntil'])}'
-                        : 'صالح حتى ${day(s.status?['paidUntil'])}',
-                    style: const TextStyle(color: muted),
+                    'لن يتفعّل الاشتراك إلا بعد اعتماد الحوالة من لوحة الإدارة.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: context.deen.muted, fontSize: 12),
                   ),
-                  if (!s.active) ...[
-                    const Text('بيانات المحل والزبائن والحركات محفوظة، ويمكنك تجديد الاشتراك دون إنشاء حساب جديد.'),
-                    const SizedBox(height: 12),
-                    Text('خطوات التجديد', style: appText(12, weight: FontWeight.w900)),
-                    const Text(
-                      '1. اختر مدة الاشتراك المناسبة.\n'
-                      '2. حوّل الرسوم وأدخل معلومات الحوالة.\n'
-                      '3. أرسل الطلب، ثم تابع مراجعته حتى موافقة الإدارة.',
+                  const SizedBox(height: 20),
+                  OutlinedButton.icon(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            await refreshActivation();
+                          },
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('تحديث حالة الاشتراك'),
+                  ),
+                  if (widget.gate)
+                    TextButton(
+                      onPressed: () async {
+                        try {
+                          await s.api.logout();
+                        } catch (e) {
+                          if (context.mounted) message(context, e);
+                        }
+                      },
+                      child: const Text('تسجيل الخروج من جميع الأجهزة'),
                     ),
-                  ],
                 ],
               ),
             ),
-            const Heading('اختر مدة الاشتراك'),
-            Plans(
-              selected: selected,
-              select: (v) => setState(() => selected = v),
-            ),
-            const SizedBox(height: 20),
-            _PaymentInstructions(
-              sender: sender,
-              destination: paymentDestination,
-              onDestinationChanged: (value) => setState(() => paymentDestination = value),
-              onReceipt: (encoded, mime) {
-                receiptBase64 = encoded;
-                receiptContentType = mime;
-              },
-            ),
-            const SizedBox(height: 12),
-            BusyButton(label: 'أرسلت التحويل — إرسال طلب التفعيل',
-              busy: busy, onPressed: requestRenewal),
-            const SizedBox(height: 10),
-            Text('لن يتفعّل الاشتراك إلا بعد اعتماد الحوالة من لوحة الإدارة.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: muted, fontSize: 12)),
-            const SizedBox(height: 20),
-            OutlinedButton.icon(
-              onPressed: busy
-                  ? null
-                  : () async {
-                      await refreshActivation();
-                    },
-              icon: const Icon(Icons.refresh),
-              label: const Text('تحديث حالة الاشتراك'),
-            ),
-            if (widget.gate)
-              TextButton(
-                onPressed: () async {
-                  try {
-                    await s.api.logout();
-                  } catch (e) {
-                    if (context.mounted) message(context, e);
-                  }
-                },
-                child: const Text('تسجيل الخروج من جميع الأجهزة'),
-              ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -1138,47 +1401,62 @@ class _WorkersScreenState extends State<WorkersScreen> {
       }
     }
   }
+
   void _onSessionChanged() {
-    if (!mounted || _session == null || _seenRevision == _session!.revision) return;
+    if (!mounted || _session == null || _seenRevision == _session!.revision) {
+      return;
+    }
     _seenRevision = _session!.revision;
     if (!saving) load();
   }
+
   @override
   void dispose() {
     _session?.removeListener(_onSessionChanged);
     _setupSyncTimer?.cancel();
-    name.dispose(); phone.dispose(); password.dispose(); super.dispose();
+    name.dispose();
+    phone.dispose();
+    password.dispose();
+    super.dispose();
   }
+
   Future<void> load() async {
     final generation = ++_loadGeneration;
     final api = Scope.of(context).api;
     try {
       final result = await api.get('/api/workers');
-      if (mounted && generation == _loadGeneration) setState(() {
-        // Disabled accounts are treated as deleted in the owner interface and
-        // do not occupy one of the two active worker slots.
-        workers = ((result['workers'] as List?) ?? [])
-            .where((entry) => entry is Map && entry['enabled'] == true)
-            .toList();
-        pendingDeletes = (result['pendingWorkerDeletes'] as List?) ?? [];
-        loading = false;
-        error = null;
-      });
+      if (mounted && generation == _loadGeneration) {
+        setState(() {
+          // Disabled accounts are treated as deleted in the owner interface and
+          // do not occupy one of the two active worker slots.
+          workers = ((result['workers'] as List?) ?? [])
+              .where((entry) => entry is Map && entry['enabled'] == true)
+              .toList();
+          pendingDeletes = (result['pendingWorkerDeletes'] as List?) ?? [];
+          loading = false;
+          error = null;
+        });
+      }
     } catch (e) {
       final pending = await api.pendingWorkerDeletes();
-      if (mounted && generation == _loadGeneration) setState(() {
-        pendingDeletes = pending;
-        final ids = pending.map((entry) => '${entry['workerId']}').toSet();
-        workers.removeWhere((entry) => ids.contains('${entry['id']}'));
-        loading = false; error = '$e';
-      });
+      if (mounted && generation == _loadGeneration) {
+        setState(() {
+          pendingDeletes = pending;
+          final ids = pending.map((entry) => '${entry['workerId']}').toSet();
+          workers.removeWhere((entry) => ids.contains('${entry['id']}'));
+          loading = false;
+          error = '$e';
+        });
+      }
     }
   }
+
   Future<void> add() async {
     if (saving || workers.length >= 2) return;
     final session = Scope.of(context);
     final normalized = phoneNumber(phone.text);
-    if (name.text.trim().isEmpty || name.text.trim().length > 160 ||
+    if (name.text.trim().isEmpty ||
+        name.text.trim().length > 160 ||
         normalized == null) {
       message(context, 'أدخل اسم العامل ورقم جوال صحيحًا');
       return;
@@ -1191,17 +1469,36 @@ class _WorkersScreenState extends State<WorkersScreen> {
     setState(() => saving = true);
     try {
       if (!mounted || workers.length >= 2) return;
-      final result = await session.api.request('POST', '/api/workers', body: {
-        'name': name.text.trim(), 'phoneNumber': normalized, 'password': password.text,
-      });
+      final result = await session.api.request(
+        'POST',
+        '/api/workers',
+        body: {
+          'name': name.text.trim(),
+          'phoneNumber': normalized,
+          'password': password.text,
+        },
+      );
       if (!mounted) return;
-      name.clear(); phone.clear(); password.clear();
+      name.clear();
+      phone.clear();
+      password.clear();
       await load();
       await session.updatePending();
-      if (mounted) message(context, result is Map && result['queued']==true ? 'حُفظ طلب إضافة العامل؛ لن يستطيع الدخول قبل المزامنة' : 'تمت إضافة العامل بنجاح');
-    } catch (e) { if (mounted) message(context, '$e'); }
-    finally { if (mounted) setState(() => saving = false); }
+      if (mounted) {
+        message(
+          context,
+          result is Map && result['queued'] == true
+              ? 'حُفظ الطلب على الجهاز. يمكن للعامل الدخول بعد تأكيد الطلب.'
+              : 'تمت إضافة العامل بنجاح',
+        );
+      }
+    } catch (e) {
+      if (mounted) message(context, '$e');
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
   }
+
   Future<void> renameWorker(Map entry) async {
     if (saving) return;
     final id = '${entry['id']}';
@@ -1220,28 +1517,45 @@ class _WorkersScreenState extends State<WorkersScreen> {
             decoration: const InputDecoration(labelText: 'اسم العامل'),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('إلغاء')),
-            TextButton(onPressed: () {
-              final value = draftName.trim();
-              if (value.isNotEmpty) Navigator.pop(dialogContext, value);
-            }, child: const Text('حفظ الاسم')),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء'),
+            ),
+            TextButton(
+              onPressed: () {
+                final value = draftName.trim();
+                if (value.isNotEmpty) Navigator.pop(dialogContext, value);
+              },
+              child: const Text('حفظ الاسم'),
+            ),
           ],
         ),
       );
       if (updatedName == null || !mounted) return;
       setState(() => saving = true);
       final session = Scope.of(context);
-      final result = await session.api.renameWorker(id, initialName, updatedName);
+      final result = await session.api.renameWorker(
+        id,
+        initialName,
+        updatedName,
+      );
       await session.updatePending();
       await load();
-      if (mounted) message(context, result['queued'] == true ? 'حُفظ الاسم محلياً بانتظار المزامنة' : 'تم تحديث اسم العامل');
+      if (mounted) {
+        message(
+          context,
+          result['queued'] == true
+              ? 'حُفظ الاسم على الجهاز بانتظار الإرسال'
+              : 'تم تحديث اسم العامل',
+        );
+      }
     } catch (e) {
       if (mounted) message(context, '$e');
     } finally {
       if (mounted) setState(() => saving = false);
     }
   }
+
   Future<void> deleteWorker(Map entry) async {
     if (saving) return;
     final id = '${entry['id']}';
@@ -1258,7 +1572,10 @@ class _WorkersScreenState extends State<WorkersScreen> {
             child: const Text('إلغاء'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFB42318),
+              foregroundColor: Colors.white,
+            ),
             onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('حذف العامل'),
           ),
@@ -1269,119 +1586,215 @@ class _WorkersScreenState extends State<WorkersScreen> {
     setState(() => saving = true);
     try {
       final session = Scope.of(context);
-      final result = await session.api.deleteWorker(id, workerDisplayName(entry));
+      final result = await session.api.deleteWorker(
+        id,
+        workerDisplayName(entry),
+      );
       final pending = await session.api.pendingWorkerDeletes();
       _loadGeneration++;
-      if (mounted) setState(() {
-        workers.removeWhere((w) => '${w['id']}' == id);
-        pendingDeletes = pending;
-      });
+      if (mounted) {
+        setState(() {
+          workers.removeWhere((w) => '${w['id']}' == id);
+          pendingDeletes = pending;
+        });
+      }
       await session.updatePending();
       if (!mounted) return;
       await load();
-      if (mounted) message(context, result['queued'] == true
-          ? 'تم حفظ طلب حذف العامل محلياً، وسيُنفّذ عند المزامنة.'
-          : 'تم حذف العامل، ويمكنك إضافة عامل جديد الآن');
-    } catch (e) { if (mounted) message(context, '$e'); }
-    finally { if (mounted) setState(() => saving = false); }
+      if (mounted) {
+        message(
+          context,
+          result['queued'] == true
+              ? 'حُفظ طلب الحذف على الجهاز وسيُنفّذ بعد إرساله.'
+              : 'تم حذف العامل، ويمكنك إضافة عامل جديد الآن',
+        );
+      }
+    } catch (e) {
+      if (mounted) message(context, '$e');
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
   }
+
   @override
   Widget build(BuildContext context) {
     final s = Scope.of(context);
-    return Scaffold(appBar: AppBar(title: const Text('العاملون والصلاحيات'),
-        leading: s.workerSetup ? IconButton(
-          tooltip: 'بدء استخدام التطبيق',
-          onPressed: s.finishWorkerSetup,
-          icon: const BackButtonIcon()) : null),
-      body: Width(child: ListView(padding: const EdgeInsets.all(16), children: [
-        BrandCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('فريق المحل', style: appText(19, color: Colors.white, weight: FontWeight.w900)),
-          Text(s.shopName, style: appText(12, color: Colors.white70)),
-        ])),
-        const SizedBox(height: 14),
-        if (loading) const Center(child: CircularProgressIndicator()),
-        if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
-        if (pendingDeletes.isNotEmpty) Surface(child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('العاملون والصلاحيات'),
+        leading: s.workerSetup
+            ? IconButton(
+                tooltip: 'بدء استخدام التطبيق',
+                onPressed: s.finishWorkerSetup,
+                icon: const BackButtonIcon(),
+              )
+            : null,
+      ),
+      body: Width(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
           children: [
-            Text('${pendingDeletes.length} طلب حذف عامل بانتظار تأكيد الخادم',
-                style: const TextStyle(color: orange)),
-            for (final entry in pendingDeletes)
-              Text('${entry['workerName'] ?? 'عامل'}${entry['lastError'] == null ? '' : ' — ${entry['lastError']}'}'),
-            OutlinedButton.icon(
-              onPressed: saving || s.syncing ? null : () async {
-                await s.synchronize();
-                if (mounted) await load();
-              },
-              icon: const Icon(Icons.sync),
-              label: const Text('مزامنة الآن'),
-            ),
-          ],
-        )),
-        for (final entry in workers)
-          Surface(child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(children: [
-                const Icon(Icons.person_outline, color: navy),
-                const SizedBox(width: 12),
-                Expanded(child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(workerDisplayName(entry as Map),
-                        style: appText(13, weight: FontWeight.w800)),
-                    Text('${entry['phoneNumber']}',
-                        style: appText(11, color: secondaryText)),
-                    if (entry['offlineCreate']==true) const Text('بانتظار إنشاء الحساب على الخادم'),
-                  ],
-                )),
-              ]),
-              Wrap(
-                alignment: WrapAlignment.end,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 4,
+            BrandCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  TextButton.icon(
-                    onPressed: saving || entry['offlineCreate']==true ? null : () => renameWorker(
-                        Map<String, dynamic>.from(entry as Map)),
-                    icon: const Icon(Icons.edit_outlined, size: 17),
-                    label: const Text('تعديل الاسم'),
+                  Text(
+                    'فريق المحل',
+                    style: appText(
+                      19,
+                      color: Colors.white,
+                      weight: FontWeight.w900,
+                    ),
                   ),
-                  TextButton.icon(
-                    onPressed: saving || entry['offlineCreate']==true ? null : () => deleteWorker(
-                        Map<String, dynamic>.from(entry as Map)),
-                    icon: const Icon(Icons.delete_outline, size: 17),
-                    label: const Text('حذف'),
-                    style: TextButton.styleFrom(foregroundColor: Colors.red),
-                  ),
+                  Text(s.shopName, style: appText(12, color: Colors.white70)),
                 ],
               ),
-            ],
-          )),
-        if (workers.length < 2) Surface(child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('إضافة عامل (${workers.length}/2)',
-              style: appText(16, weight: FontWeight.w900)),
-            const SizedBox(height: 12),
-            TextField(controller: name, maxLength: 160,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(labelText: 'اسم العامل')),
-            const SizedBox(height: 12),
-            TextField(controller: phone, keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(labelText: 'رقم جوال العامل')),
-            const SizedBox(height: 12),
-            TextField(controller: password, obscureText: true,
-              decoration: const InputDecoration(labelText: 'كلمة مرور العامل · 12 حرفاً أو أكثر')),
-            const SizedBox(height: 6),
-            const Text(passwordRules, style: TextStyle(fontSize: 12)),
-            const SizedBox(height: 12),
-            BusyButton(label: 'إضافة عامل', busy: saving, onPressed: add),
+            ),
+            const SizedBox(height: 14),
+            if (loading) const Center(child: CircularProgressIndicator()),
+            if (error != null)
+              Text(error!, style: TextStyle(color: context.deen.danger)),
+            if (pendingDeletes.isNotEmpty)
+              Surface(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      '${pendingDeletes.length} طلب حذف عامل بانتظار تأكيد الخادم',
+                      style: TextStyle(color: context.deen.warm),
+                    ),
+                    for (final entry in pendingDeletes)
+                      Text(
+                        '${entry['workerName'] ?? 'عامل'}${entry['lastError'] == null ? '' : ' — ${entry['lastError']}'}',
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: saving || s.syncing
+                          ? null
+                          : () async {
+                              await s.synchronize();
+                              if (mounted) await load();
+                            },
+                      icon: const Icon(Icons.sync),
+                      label: const Text('مزامنة الآن'),
+                    ),
+                  ],
+                ),
+              ),
+            for (final entry in workers)
+              Surface(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.person_outline, color: context.deen.primary),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                workerDisplayName(entry as Map),
+                                style: appText(13, weight: FontWeight.w800),
+                              ),
+                              Text(
+                                '${entry['phoneNumber']}',
+                                style: appText(
+                                  11,
+                                  color: context.deen.secondary,
+                                ),
+                              ),
+                              if (entry['offlineCreate'] == true)
+                                const Text('بانتظار إنشاء الحساب على الخادم'),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    Wrap(
+                      alignment: WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 4,
+                      children: [
+                        TextButton.icon(
+                          onPressed: saving || entry['offlineCreate'] == true
+                              ? null
+                              : () => renameWorker(
+                                  Map<String, dynamic>.from(entry),
+                                ),
+                          icon: const Icon(Icons.edit_outlined, size: 17),
+                          label: const Text('تعديل الاسم'),
+                        ),
+                        TextButton.icon(
+                          onPressed: saving || entry['offlineCreate'] == true
+                              ? null
+                              : () => deleteWorker(
+                                  Map<String, dynamic>.from(entry),
+                                ),
+                          icon: const Icon(Icons.delete_outline, size: 17),
+                          label: const Text('حذف'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: context.deen.danger,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            if (workers.length < 2)
+              Surface(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'إضافة عامل (${workers.length}/2)',
+                      style: appText(16, weight: FontWeight.w900),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: name,
+                      maxLength: 160,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(
+                        labelText: 'اسم العامل',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: phone,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        labelText: 'رقم جوال العامل',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: password,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'كلمة مرور العامل · 12 حرفاً أو أكثر',
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(passwordRules, style: TextStyle(fontSize: 12)),
+                    const SizedBox(height: 12),
+                    BusyButton(
+                      label: 'إضافة عامل',
+                      busy: saving,
+                      onPressed: add,
+                    ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 10),
+            Text(
+              'يسجل صاحب المحل وكل عامل الدخول من جهازه في أي وقت. تُحفظ الحركات في دفتر المحل نفسه مع تسجيل اسم المستخدم الذي نفّذ كل حركة.',
+              style: appText(11, color: context.deen.secondary),
+            ),
           ],
-        )),
-        const SizedBox(height: 10),
-        Text('يسجل صاحب المحل وكل عامل الدخول من جهازه في أي وقت. تُحفظ الحركات في دفتر المحل نفسه مع تسجيل اسم المستخدم الذي نفّذ كل حركة.',
-          style: appText(11, color: secondaryText)),
-      ])),
+        ),
+      ),
     );
   }
 }
@@ -1401,26 +1814,39 @@ class WorkerProfileScreen extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           children: [
             const Heading('بيانات العامل'),
-            Surface(child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('الاسم', style: appText(12, color: secondaryText)),
-                Text(session.currentUserName,
-                    style: appText(18, weight: FontWeight.w800)),
-                const SizedBox(height: 14),
-                Text('رقم الجوال', style: appText(12, color: secondaryText)),
-                SelectableText(session.currentUserPhone.isEmpty
-                    ? 'غير متوفر' : session.currentUserPhone,
+            Surface(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'الاسم',
+                    style: appText(12, color: context.deen.secondary),
+                  ),
+                  Text(
+                    session.currentUserName,
+                    style: appText(18, weight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'رقم الجوال',
+                    style: appText(12, color: context.deen.secondary),
+                  ),
+                  SelectableText(
+                    session.currentUserPhone.isEmpty
+                        ? 'غير متوفر'
+                        : session.currentUserPhone,
                     textDirection: TextDirection.ltr,
-                    style: appText(15, weight: FontWeight.w700)),
-                const SizedBox(height: 18),
-                OutlinedButton.icon(
-                  onPressed: () => open(context, const PasswordScreen()),
-                  icon: const Icon(Icons.lock_outline),
-                  label: const Text('تغيير كلمة المرور'),
-                ),
-              ],
-            )),
+                    style: appText(15, weight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 18),
+                  OutlinedButton.icon(
+                    onPressed: () => open(context, const PasswordScreen()),
+                    icon: const Icon(Icons.lock_outline),
+                    label: const Text('تغيير كلمة المرور'),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -1437,25 +1863,33 @@ class WorkerSubscriptionLockedScreen extends StatelessWidget {
     final session = Scope.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('حالة اشتراك المحل')),
-      body: Width(child: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          const Surface(child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.lock_outline, size: 36, color: orange),
-              SizedBox(height: 12),
-              Heading('اشتراك المحل بحاجة إلى تجديد'),
-              Text('يرجى التواصل مع صاحب المحل لتجديد الاشتراك. لا يمكن للعامل اختيار باقة أو إرسال حوالة.'),
-            ],
-          )),
-          const SizedBox(height: 12),
-          BusyButton(label: 'تحديث حالة المحل', onPressed: session.reload),
-          const PrivacyLinks(),
-          TextButton(onPressed: session.api.clear,
-              child: const Text('تسجيل الخروج')),
-        ],
-      )),
+      body: Width(
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Surface(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.lock_outline, size: 36, color: context.deen.warm),
+                  SizedBox(height: 12),
+                  Heading('اشتراك المحل بحاجة إلى تجديد'),
+                  Text(
+                    'يرجى التواصل مع صاحب المحل لتجديد الاشتراك. لا يمكن للعامل اختيار باقة أو إرسال حوالة.',
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            BusyButton(label: 'تحديث حالة المحل', onPressed: session.reload),
+            const PrivacyLinks(),
+            TextButton(
+              onPressed: session.api.clear,
+              child: const Text('تسجيل الخروج'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1488,7 +1922,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         context: context,
         builder: (dialogContext) => StatefulBuilder(
           builder: (dialogContext, updateDialog) => AlertDialog(
-            title: Text(index == null ? 'إضافة وسيلة تحصيل' : 'تعديل وسيلة التحصيل'),
+            title: Text(
+              index == null ? 'إضافة وسيلة تحصيل' : 'تعديل وسيلة التحصيل',
+            ),
             content: SizedBox(
               width: 420,
               child: SingleChildScrollView(
@@ -1500,10 +1936,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       DropdownButtonFormField<String>(
                         initialValue: method,
                         isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'وجهة التحويل'),
-                        items: collectionMethodLabels.entries.map((entry) =>
-                          DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-                        ).toList(),
+                        decoration: const InputDecoration(
+                          labelText: 'وجهة التحويل',
+                        ),
+                        items: collectionMethodLabels.entries
+                            .map(
+                              (entry) => DropdownMenuItem(
+                                value: entry.key,
+                                child: Text(entry.value),
+                              ),
+                            )
+                            .toList(),
                         onChanged: (value) {
                           if (value != null) updateDialog(() => method = value);
                         },
@@ -1513,18 +1956,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         TextFormField(
                           controller: bankName,
                           maxLength: 100,
-                          decoration: const InputDecoration(labelText: 'اسم البنك'),
+                          decoration: const InputDecoration(
+                            labelText: 'اسم البنك',
+                          ),
                           validator: (value) => (value ?? '').trim().isEmpty
-                            ? 'أدخل اسم البنك' : null,
+                              ? 'أدخل اسم البنك'
+                              : null,
                         ),
                       ],
                       const SizedBox(height: 12),
                       TextFormField(
                         controller: holder,
                         maxLength: 160,
-                        decoration: const InputDecoration(labelText: 'اسم صاحب الحساب'),
+                        decoration: const InputDecoration(
+                          labelText: 'اسم صاحب الحساب',
+                        ),
                         validator: (value) => (value ?? '').trim().isEmpty
-                          ? 'أدخل اسم صاحب الحساب' : null,
+                            ? 'أدخل اسم صاحب الحساب'
+                            : null,
                       ),
                       const SizedBox(height: 12),
                       TextFormField(
@@ -1532,9 +1981,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         maxLength: 80,
                         textDirection: TextDirection.ltr,
                         keyboardType: TextInputType.text,
-                        decoration: const InputDecoration(labelText: 'رقم التحويل / المحفظة / IBAN'),
+                        decoration: const InputDecoration(
+                          labelText: 'رقم التحويل / المحفظة / IBAN',
+                        ),
                         validator: (value) => (value ?? '').trim().isEmpty
-                          ? 'أدخل رقم الحساب أو المحفظة' : null,
+                            ? 'أدخل رقم الحساب أو المحفظة'
+                            : null,
                       ),
                     ],
                   ),
@@ -1542,16 +1994,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('إلغاء'),
+              ),
               FilledButton(
                 onPressed: () {
                   if (!key.currentState!.validate()) return;
-                  Navigator.pop(dialogContext, ShopCollectionAccount(
-                    method: method,
-                    accountHolder: holder.text.trim(),
-                    accountNumber: number.text.trim(),
-                    bankName: method == 'Bank' ? bankName.text.trim() : '',
-                  ));
+                  Navigator.pop(
+                    dialogContext,
+                    ShopCollectionAccount(
+                      method: method,
+                      accountHolder: holder.text.trim(),
+                      accountNumber: number.text.trim(),
+                      bankName: method == 'Bank' ? bankName.text.trim() : '',
+                    ),
+                  );
                 },
                 child: const Text('اعتماد'),
               ),
@@ -1598,7 +2056,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('إعدادات المحل')),
+    appBar: AppBar(
+      title: const Text('إعدادات المحل'),
+      actions: const [AppearancePicker(compact: true)],
+    ),
     body: Width(
       child: ListView(
         padding: const EdgeInsets.all(16),
@@ -1617,15 +2078,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   keyboard: TextInputType.phone,
                   max: 30,
                 ),
-                const Text(
+                Text(
                   'رقم التواصل هنا لا يغيّر رقم تسجيل الدخول.',
-                  style: TextStyle(color: muted, fontSize: 12),
+                  style: TextStyle(color: context.deen.muted, fontSize: 12),
                 ),
                 const SizedBox(height: 18),
                 const Heading('معلومات التحويل والتحصيل'),
-                const Text(
+                Text(
                   'أضف أكثر من حساب بنكي أو محفظة. ستظهر المعلومات المحفوظة في تقارير المحل وملخصات الزبائن وكشف حسابهم.',
-                  style: TextStyle(color: muted, fontSize: 12),
+                  style: TextStyle(color: context.deen.muted, fontSize: 12),
                 ),
                 const SizedBox(height: 10),
                 for (var index = 0; index < collectionAccounts.length; index++)
@@ -1634,27 +2095,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: Surface(
                       child: Row(
                         children: [
-                          const Icon(Icons.account_balance_wallet_outlined, color: navy),
+                          Icon(
+                            Icons.account_balance_wallet_outlined,
+                            color: context.deen.primary,
+                          ),
                           const SizedBox(width: 8),
-                          Expanded(child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(collectionAccounts[index].destination,
-                                style: const TextStyle(fontWeight: FontWeight.bold)),
-                              Text(collectionAccounts[index].accountHolder),
-                              SelectableText(collectionAccounts[index].accountNumber,
-                                textDirection: TextDirection.ltr),
-                            ],
-                          )),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  collectionAccounts[index].destination,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                Text(collectionAccounts[index].accountHolder),
+                                SelectableText(
+                                  collectionAccounts[index].accountNumber,
+                                  textDirection: TextDirection.ltr,
+                                ),
+                              ],
+                            ),
+                          ),
                           IconButton(
                             tooltip: 'تعديل وسيلة التحصيل',
                             icon: const Icon(Icons.edit_outlined),
-                            onPressed: busy ? null : () => editCollectionAccount(index),
+                            onPressed: busy
+                                ? null
+                                : () => editCollectionAccount(index),
                           ),
                           IconButton(
                             tooltip: 'حذف وسيلة التحصيل',
-                            icon: const Icon(Icons.delete_outline, color: Colors.red),
-                            onPressed: busy ? null : () => setState(() => collectionAccounts.removeAt(index)),
+                            icon: Icon(
+                              Icons.delete_outline,
+                              color: context.deen.danger,
+                            ),
+                            onPressed: busy
+                                ? null
+                                : () => setState(
+                                    () => collectionAccounts.removeAt(index),
+                                  ),
                           ),
                         ],
                       ),
@@ -1662,16 +2143,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 OutlinedButton.icon(
                   onPressed: busy || collectionAccounts.length >= 20
-                    ? null : () => editCollectionAccount(),
+                      ? null
+                      : () => editCollectionAccount(),
                   icon: const Icon(Icons.add),
                   label: const Text('إضافة حساب أو محفظة أخرى'),
                 ),
-                const Text(
-                  'يُعتمد الإضافة أو التعديل أو الحذف عند الضغط على «حفظ البيانات» أدناه.',
-                  style: TextStyle(color: muted, fontSize: 11),
+                Text(
+                  'اضغط «حفظ البيانات» لتطبيق التغييرات.',
+                  style: TextStyle(color: context.deen.muted, fontSize: 11),
                 ),
                 const SizedBox(height: 20),
-                if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
+                if (error != null)
+                  Text(error!, style: TextStyle(color: context.deen.danger)),
                 BusyButton(
                   label: 'حفظ البيانات',
                   busy: busy,
@@ -1687,11 +2170,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           'name': name.text.trim(),
                           'ownerName': owner.text.trim(),
                           'phone': phone.text.trim(),
-                          'collectionAccounts': collectionAccounts.map((e) => e.toJson()).toList(),
+                          'collectionAccounts': collectionAccounts
+                              .map((e) => e.toJson())
+                              .toList(),
                         },
                       );
-                      if (data is! Map || !data.containsKey('collectionAccounts')) {
-                        throw StateError('الخادم لم يدعم حفظ وسائل التحصيل بعد. حدّث Backend أولًا.');
+                      if (data is! Map ||
+                          !data.containsKey('collectionAccounts')) {
+                        throw StateError(
+                          'حفظ وسائل التحصيل غير متاح حاليًا. تواصل مع الدعم.',
+                        );
                       }
                       s.settings = Map<String, dynamic>.from(data);
                       if (context.mounted) Navigator.pop(context);
@@ -1714,7 +2202,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Surface(
             child: ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.lock_outline, color: navy),
+              leading: Icon(Icons.lock_outline, color: context.deen.primary),
               title: const Text('تغيير كلمة المرور'),
               subtitle: const Text('حماية الوصول إلى حساب المحل'),
               trailing: const Icon(Icons.chevron_left),
@@ -1793,9 +2281,9 @@ class _PasswordScreenState extends State<PasswordScreen> {
                       },
                     ),
                   ),
-                const Text(
+                Text(
                   '$passwordRules\nبعد التغيير ستسجّل الدخول مجدداً على جميع الأجهزة.',
-                  style: TextStyle(color: muted),
+                  style: TextStyle(color: context.deen.muted),
                 ),
                 const SizedBox(height: 18),
                 if (error != null)
@@ -1804,8 +2292,8 @@ class _PasswordScreenState extends State<PasswordScreen> {
                     child: Text(
                       error!,
                       textAlign: TextAlign.right,
-                      style: const TextStyle(
-                        color: Color(0xFFB42318),
+                      style: TextStyle(
+                        color: context.deen.danger,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -1868,15 +2356,19 @@ class _BackupScreenState extends State<BackupScreen> {
             Surface(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: const [
-                  Icon(Icons.cloud_done_outlined, color: navy, size: 42),
+                children: [
+                  Icon(
+                    Icons.cloud_done_outlined,
+                    color: context.deen.primary,
+                    size: 42,
+                  ),
                   SizedBox(height: 16),
                   Heading('بيانات المحل محفوظة على حسابك'),
                   SizedBox(height: 8),
                   Text(
-                    'الزبائن والموردون والأصناف والحركات التي تمت مزامنتها '
-                    'محفوظة على السيرفر، وليست مرتبطة بهذا الهاتف وحده.',
-                    style: TextStyle(color: muted),
+                    'يمكنك استعادة بيانات الزبائن والموردين والأصناف والحركات '
+                    'التي تم تأكيد حفظها على حسابك.',
+                    style: TextStyle(color: context.deen.muted),
                   ),
                   SizedBox(height: 18),
                   Heading('كيف تستعيد بياناتك على جهاز آخر؟'),
@@ -1885,8 +2377,10 @@ class _BackupScreenState extends State<BackupScreen> {
                   SizedBox(height: 6),
                   Text('2. سجّل الدخول برقم جوالك وكلمة مرور حسابك نفسه.'),
                   SizedBox(height: 6),
-                  Text('3. مع اتصال الإنترنت واشتراك المحل الفعّال، '
-                      'ستظهر بيانات المحل التي وصلت إلى السيرفر.'),
+                  Text(
+                    '3. مع اتصال الإنترنت واشتراك المحل الفعّال، '
+                    'ستظهر بيانات المحل المحفوظة على حسابك.',
+                  ),
                 ],
               ),
             ),
@@ -1900,31 +2394,33 @@ class _BackupScreenState extends State<BackupScreen> {
                         session.pendingSync > 0
                             ? Icons.warning_amber_rounded
                             : Icons.cloud_done_outlined,
-                        color: session.pendingSync > 0 ? orange : navy,
+                        color: session.pendingSync > 0
+                            ? context.deen.warm
+                            : context.deen.primary,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           session.pendingSync > 0
-                              ? '${session.pendingSync} عملية لم تُزامَن بعد'
-                              : 'لا توجد حركات معلّقة للمزامنة',
+                              ? '${session.pendingSync} عملية بانتظار التأكيد'
+                              : 'لا توجد عمليات بانتظار التأكيد',
                           style: appText(14, weight: FontWeight.w800),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 10),
-                  const Text(
-                    'مهم: الحركات التي لم تُزامَن تبقى على الجهاز الحالي '
-                    'ولا تنتقل تلقائيًا إلى هاتف آخر. شغّل الإنترنت وأكمل '
+                  Text(
+                    'تبقى الحركات غير المؤكدة على هذا الجهاز. '
+                    'اتصل بالإنترنت وتأكد من اكتمال '
                     'المزامنة قبل تبديل الجهاز أو تسجيل الخروج.',
-                    style: TextStyle(color: muted),
+                    style: TextStyle(color: context.deen.muted),
                   ),
                   const SizedBox(height: 12),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.sync, color: navy),
-                    title: const Text('فحص الحركات ومزامنتها'),
+                    leading: Icon(Icons.sync, color: context.deen.primary),
+                    title: const Text('مراجعة حالة الحفظ'),
                     trailing: const Icon(Icons.chevron_left),
                     onTap: () => open(context, const SyncCenterScreen()),
                   ),
@@ -1938,12 +2434,12 @@ class _BackupScreenState extends State<BackupScreen> {
                   children: [
                     const Heading('نسخة أرشيفية اختيارية (JSON)'),
                     const SizedBox(height: 10),
-                    const Text(
+                    Text(
                       'يمكنك تنزيل ملف أرشيفي لبيانات الدفتر المتاحة في '
                       'التصدير. هذا الملف ليس وسيلة لاستعادة الحساب؛ '
                       'التطبيق لا يدعم استيراد JSON، ولا يغني التصدير '
                       'عن مزامنة الحركات مع السيرفر.',
-                      style: TextStyle(color: muted),
+                      style: TextStyle(color: context.deen.muted),
                     ),
                     const SizedBox(height: 14),
                     BusyButton(
@@ -1954,7 +2450,9 @@ class _BackupScreenState extends State<BackupScreen> {
                         setState(() => exporting = true);
                         try {
                           final data = await session.api.downloadArchive();
-                          if (context.mounted) await Exports.backup(data, context);
+                          if (context.mounted) {
+                            await Exports.backup(data, context);
+                          }
                         } catch (e) {
                           if (context.mounted) message(context, e);
                         } finally {
@@ -1963,10 +2461,10 @@ class _BackupScreenState extends State<BackupScreen> {
                       },
                     ),
                     const SizedBox(height: 10),
-                    const Text(
+                    Text(
                       'يحوي الملف معلومات عملاء وحركات حساسة؛ احتفظ به '
                       'في مكان آمن ولا تشاركه مع الآخرين.',
-                      style: TextStyle(color: muted, fontSize: 12),
+                      style: TextStyle(color: context.deen.muted, fontSize: 12),
                     ),
                   ],
                 ),

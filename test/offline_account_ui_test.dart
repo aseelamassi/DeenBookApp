@@ -232,7 +232,7 @@ void main() {
         ),
       );
       expect(find.text('محفوظة على الجهاز'), findsOneWidget);
-      expect(find.textContaining('حركة مرفوضة وغير محتسبة'), findsOneWidget);
+      expect(find.textContaining('رُفضت الحركة ولم تُحتسب'), findsOneWidget);
       expect(find.textContaining('سجّلها: محفوظ'), findsNothing);
       expect(find.text('سجّلها: مالك المحل'), findsOneWidget);
     },
@@ -248,8 +248,8 @@ void main() {
         await _show(t, session, const AppShell(), width: 390);
         expect(find.textContaining('تعذّر الوصول إلى الخادم'), findsNothing);
         expect(find.byIcon(Icons.cloud_off_outlined), findsNothing);
-        expect(find.text('محلي'), findsOneWidget);
-        await t.tap(find.text('محلي'));
+        expect(find.text('على الجهاز'), findsOneWidget);
+        await t.tap(find.text('على الجهاز'));
         await t.pumpAndSettle();
         expect(find.byType(SyncCenterScreen), findsOneWidget);
         await t.pumpWidget(const SizedBox.shrink());
@@ -264,7 +264,7 @@ void main() {
       ..pendingSync = 1
       ..syncError = 'rejected';
     await _show(t, session, const AppShell(), width: 390);
-    expect(find.textContaining('تحتاج إلى مراجعة'), findsOneWidget);
+    expect(find.textContaining('تحتاج إلى مراجعتك'), findsOneWidget);
     expect(find.text('التفاصيل'), findsOneWidget);
     await t.pumpWidget(const SizedBox.shrink());
   });

@@ -7,6 +7,7 @@ import 'package:deenbook/features/catalog.dart';
 import 'package:deenbook/features/transaction.dart';
 import 'package:deenbook/ui/theme.dart';
 import 'support/fakes.dart';
+import 'support/network_frames.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -67,19 +68,19 @@ void main() {
         ),
       ),
     );
-    await t.pumpAndSettle();
-    expect(find.text('فاتورة'), findsOneWidget);
-    expect(find.text('سداد'), findsOneWidget);
-    expect(find.text('كشف المورد'), findsOneWidget);
-    await t.ensureVisible(find.text('شركة النور للتوريد'));
+    await pumpNetwork(t);
+    expect(find.text('فاتورة شراء'),findsNothing);
     await t.tap(find.text('شركة النور للتوريد'));
-    await t.pumpAndSettle();
-
-    expect(find.text('بيانات المورد'), findsOneWidget);
-    expect(find.text('فاتورة'), findsOneWidget);
-    expect(find.text('دفعة'), findsOneWidget);
-    expect(find.text('كشف الحساب'), findsNothing);
-    expect(calls.where((p) => p.endsWith('/statement')), isEmpty);
+    await pumpNetwork(t);
+    expect(find.text('فاتورة شراء'),findsOneWidget);
+    expect(find.text('دفع للمورد'),findsOneWidget);
+    expect(find.text('كشف الحساب'),findsOneWidget);
+    expect(find.text('تفاصيل المورد'),findsOneWidget);
+    expect(calls.where((p)=>p.endsWith('/statement')),isEmpty);
+    await t.tap(find.byKey(const Key('open-account-statement')));
+    await pumpNetwork(t);
+    expect(find.byType(PartyDetail),findsOneWidget);
+    expect(calls,contains('/api/parties/supplier-1/statement'));
     expect(t.takeException(), isNull);
   });
 
@@ -103,7 +104,7 @@ void main() {
     );
     await t.pumpAndSettle();
     expect(find.text('فتح مسودة إيصال عبر واتساب بعد الحفظ'), findsNothing);
-    expect(find.text('سداد دفعة لمورد'), findsOneWidget);
+    expect(find.text('دفع للمورد'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }

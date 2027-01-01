@@ -1,3 +1,4 @@
+import '../ui/appearance.dart';
 import 'privacy.dart';
 import 'auth.dart';
 import 'dart:async';
@@ -47,8 +48,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       if (!mounted || !_foreground) return;
       final session = Scope.of(context);
       if (session.api.needsLogin || session.syncing) return;
-      if (session.pendingSync > 0 || session.isOffline ||
-          (session.api.grace.elapsed ?? Duration.zero) >= const Duration(hours: 1)) {
+      if (session.pendingSync > 0 ||
+          session.isOffline ||
+          (session.api.grace.elapsed ?? Duration.zero) >=
+              const Duration(hours: 1)) {
         session.synchronize();
       } else {
         // Keep the 15 s outbox cadence. Only the idle home view waits a
@@ -91,37 +94,47 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       animation: session,
       builder: (context, _) => Scaffold(
         appBar: AppBar(
-          backgroundColor: navy,
-          foregroundColor: Colors.white,
-          toolbarHeight: 68,
-          leadingWidth: 70,
+          toolbarHeight: 70,
+          leadingWidth: 62,
           titleSpacing: 0,
           leading: Builder(
-            builder: (c) => Padding(
-              padding: const EdgeInsetsDirectional.only(start: 16, end: 10),
-              child: Center(
+            builder: (c) => Center(
+              child: Tooltip(
+                message: 'البروفايل',
                 child: InkWell(
+                  customBorder: const CircleBorder(),
                   onTap: () => Scaffold.of(c).openDrawer(),
-                  child: Tooltip(
-                    message: 'البروفايل',
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: orange,
-                        borderRadius: BorderRadius.circular(17),
-                        border: Border.all(color: Colors.white38, width: 2),
-                      ),
-                      child: Text(
-                        session.shopName.characters.first,
-                        style: appText(
-                          21,
-                          weight: FontWeight.w900,
-                          color: Colors.white,
+                  child: Stack(
+                    children: [
+                      CircleAvatar(
+                        radius: 22,
+                        backgroundColor: navy,
+                        foregroundColor: Colors.white,
+                        child: Text(
+                          session.shopName.trim().isEmpty
+                              ? 'د'
+                              : session.shopName.trim().characters.first,
+                          style: appText(
+                            20,
+                            color: Colors.white,
+                            weight: FontWeight.w900,
+                          ),
                         ),
                       ),
-                    ),
+                      const PositionedDirectional(
+                        bottom: 0,
+                        end: 0,
+                        child: CircleAvatar(
+                          radius: 10,
+                          backgroundColor: orange,
+                          child: Icon(
+                            Icons.menu_rounded,
+                            size: 13,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -137,69 +150,65 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                     session.shopName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: appText(
-                      14,
-                      weight: FontWeight.w900,
-                      color: Colors.white,
-                    ),
+                    style: appText(16, weight: FontWeight.w900),
                   ),
                   Text(
                     'المستخدم: ${session.currentUserName} · ${session.isOwner ? 'المالك' : 'عامل'}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: appText(
-                      10,
-                      weight: FontWeight.w600,
-                      color: Colors.white70,
-                    ),
+                    style: appText(10, color: context.deen.secondary),
                   ),
                 ],
               ),
             ),
           ),
           actions: [
-            headerAction(
-              Icons.mic_none_rounded,
-              'تسجيل صوتي سريع',
-              () => open(context, const TransactionScreen(voice: true)),
-            ),
-            headerAction(
-              Icons.insert_chart_outlined_rounded,
-              'التقارير',
-              () => open(context, const HistoryScreen()),
-            ),
-            Padding(
-              padding: const EdgeInsetsDirectional.only(start: 3, end: 16),
-              child: Center(
-                child: InkWell(
-                  onTap: () => open(context, const SyncCenterScreen()),
-                  child: Container(
-                    height: 40,
-                    alignment: Alignment.center,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: .14),
-                      border: Border.all(color: Colors.white24),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      session.isOffline
-                          ? 'محلي'
-                          : session.syncing
-                          ? 'مزامنة…'
-                          : session.pendingSync > 0
-                          ? '${session.pendingSync} معلّقة'
-                          : 'محفوظ ✓',
-                      style: appText(
-                        11,
-                        weight: FontWeight.w800,
-                        color: Colors.white,
+            Center(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => open(context, const SyncCenterScreen()),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: 44,
+                    maxWidth: MediaQuery.sizeOf(context).width * .21,
+                  ),
+                  child: Center(
+                    widthFactor: 1,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: SoftTag(
+                        session.isOffline
+                            ? 'على الجهاز'
+                            : session.syncing
+                            ? 'جارٍ الإرسال'
+                            : session.pendingSync > 0
+                            ? '${session.pendingSync} معلّقة'
+                            : 'متزامن',
+                        color: session.isOffline || session.pendingSync > 0
+                            ? context.deen.primary
+                            : context.deen.success,
+                        background: session.isOffline || session.pendingSync > 0
+                            ? context.deen.soft
+                            : context.deen.mint,
                       ),
                     ),
                   ),
                 ),
               ),
             ),
+            headerAction(
+              context,
+              Icons.mic_none_rounded,
+              'تسجيل صوتي سريع',
+              () => open(context, const TransactionScreen(voice: true)),
+            ),
+            headerAction(
+              context,
+              Icons.insert_chart_outlined_rounded,
+              'التقارير',
+              () => open(context, const HistoryScreen()),
+            ),
+            const SizedBox(width: 6),
           ],
         ),
         drawer: const ShopDrawer(),
@@ -209,11 +218,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
               // Normal offline saves use the status button in the app bar.
               // Keep the banner for problems the user can act on.
               if (session.api.needsLogin ||
-                  (!session.isOffline && session.pendingSync > 0 && session.syncError != null))
+                  (!session.isOffline &&
+                      session.pendingSync > 0 &&
+                      session.syncError != null))
                 Material(
                   color: session.api.needsLogin
-                      ? const Color(0xFFFFF0DF)
-                      : const Color(0xFFEEF5FF),
+                      ? context.deen.peach
+                      : context.deen.soft,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
@@ -231,20 +242,25 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                         Expanded(
                           child: Text(
                             session.api.needsLogin
-                                ? 'انتهت جلسة الخادم. عملياتك محفوظة على الجهاز إلى أن تسجّل الدخول بنفس الحساب.'
-                                : 'توجد عمليات تحتاج إلى مراجعة في مركز المزامنة.',
+                                ? 'سجّل الدخول بنفس الحساب لإرسال العمليات المحفوظة على الجهاز.'
+                                : 'توجد عمليات تحتاج إلى مراجعتك.',
                             style: const TextStyle(fontSize: 12),
                           ),
                         ),
                         if (session.api.needsLogin)
                           TextButton(
-                            onPressed: session.syncing ? null : () =>
-                                open(context, const LoginScreen(resume:true)),
+                            onPressed: session.syncing
+                                ? null
+                                : () => open(
+                                    context,
+                                    const LoginScreen(resume: true),
+                                  ),
                             child: const Text('إعادة تسجيل الدخول'),
                           )
                         else
                           TextButton(
-                            onPressed: () => open(context, const SyncCenterScreen()),
+                            onPressed: () =>
+                                open(context, const SyncCenterScreen()),
                             child: const Text('التفاصيل'),
                           ),
                       ],
@@ -253,7 +269,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 ),
               if (session.isTrial)
                 Material(
-                  color: const Color(0xFFEAF6ED),
+                  color: context.deen.mint,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 16,
@@ -284,6 +300,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                     ? HomeScreen(onCustomers: () => setState(() => tab = 1))
                     : CatalogScreen(
                         key: ValueKey(tab),
+                        showVoice: false,
                         mode: ['', 'customers', 'suppliers', 'products'][tab],
                         revision: session.revision,
                       ),
@@ -304,7 +321,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 Positioned.fill(
                   top: 16,
                   child: ColoredBox(
-                    color: Colors.white,
+                    color: context.deen.surface,
                     child: Row(
                       children: [
                         nav(0, 'الرئيسية', Icons.home_outlined),
@@ -320,13 +337,23 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   top: 0,
                   child: Material(
                     color: orange,
-                    elevation: 3,
-                    shape: const CircleBorder(side: BorderSide(color: canvas, width: 4)),
+                    elevation: 4,
+                    shadowColor: orange.withValues(alpha: .45),
+                    shape: CircleBorder(
+                      side: BorderSide(color: context.deen.surface, width: 4),
+                    ),
                     child: IconButton(
                       tooltip: 'إضافة حركة',
                       onPressed: () => quickAction(context),
-                      icon: const Icon(Icons.add, size: 31, color: Colors.white),
-                      constraints: const BoxConstraints.tightFor(width: 64, height: 64),
+                      icon: const Icon(
+                        Icons.add,
+                        size: 31,
+                        color: Colors.white,
+                      ),
+                      constraints: const BoxConstraints.tightFor(
+                        width: 64,
+                        height: 64,
+                      ),
                     ),
                   ),
                 ),
@@ -347,14 +374,18 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: tab == i ? navy : muted, size: 23),
+            Icon(
+              icon,
+              color: tab == i ? context.deen.primary : context.deen.muted,
+              size: 23,
+            ),
             const SizedBox(height: 4),
             FittedBox(
               child: Text(
                 text,
                 style: TextStyle(
                   fontSize: 11,
-                  color: tab == i ? navy : muted,
+                  color: tab == i ? context.deen.primary : context.deen.muted,
                   fontWeight: tab == i ? FontWeight.w900 : FontWeight.w700,
                 ),
               ),
@@ -399,7 +430,9 @@ class HomeScreen extends StatelessWidget {
                 final names = <String, String>{};
                 if (session.ledgerV2 && recent['partyNames'] is Map) {
                   for (final pair in (recent['partyNames'] as Map).entries) {
-                    if (pair.value is String) names[pair.key.toString()] = pair.value;
+                    if (pair.value is String) {
+                      names[pair.key.toString()] = pair.value;
+                    }
                   }
                 }
                 final customerIds = names.keys.toSet();
@@ -430,87 +463,36 @@ class HomeScreen extends StatelessWidget {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Surface(
-                      child: Column(
+                    _HomeFigures(summary, offline: session.isOffline),
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'ملخص الذمم المالية',
-                                  style: appText(16, weight: FontWeight.w800),
-                                ),
-                              ),
-                              SoftTag(
-                                session.isOffline
-                                    ? 'محفوظ على الجهاز'
-                                    : session.pendingSync > 0
-                                    ? 'بانتظار المزامنة'
-                                    : 'حفظ تلقائي فوري ✓',
-                                color: green,
-                                background: const Color(0xFFECFDF5),
-                              ),
-                            ],
+                          Expanded(
+                            child: DesignButton(
+                              'تسجيل دين',
+                              icon: Icons.receipt_long_outlined,
+                              background: context.deen.solid,
+                              foreground: Colors.white,
+                              onTap: () =>
+                                  open(context, const TransactionScreen()),
+                            ),
                           ),
-                          const SizedBox(height: 14),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: BalanceBox(
-                                  'لي على الزبائن',
-                                  summary['receivables'],
-                                  Icons.south_west,
-                                  (summary['receivables'] as num? ?? 0) > 0
-                                      ? 'مستحقات لدى الزبائن'
-                                      : 'لا توجد مستحقات على الزبائن',
-                                  orange,
-                                ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: DesignButton(
+                              'قبض دفعة',
+                              icon: Icons.south_west_rounded,
+                              background: context.deen.paid,
+                              foreground: Colors.white,
+                              onTap: () => open(
+                                context,
+                                const TransactionScreen(kind: 'Payment'),
                               ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: BalanceBox(
-                                  'عليّ للموردين',
-                                  summary['payables'],
-                                  Icons.north_east,
-                                  (summary['payables'] as num? ?? 0) > 0
-                                      ? 'مستحقات للموردين'
-                                      : 'لا توجد مستحقات للموردين',
-                                  navy,
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                         ],
                       ),
-                    ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: DesignButton(
-                            'تسجيل مشتريات دين',
-                            icon: Icons.add,
-                            background: orange,
-                            foreground: Colors.white,
-                            height: 50,
-                            onTap: () =>
-                                open(context, const TransactionScreen()),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: DesignButton(
-                            'قبض دفعة / سداد',
-                            icon: Icons.check,
-                            background: navy,
-                            foreground: Colors.white,
-                            height: 50,
-                            onTap: () => open(
-                              context,
-                              const TransactionScreen(kind: 'Payment'),
-                            ),
-                          ),
-                        ),
-                      ],
                     ),
                     const SizedBox(height: 14),
                     if (debtors.isNotEmpty)
@@ -520,15 +502,15 @@ class HomeScreen extends StatelessWidget {
                           children: [
                             Row(
                               children: [
-                                const Icon(
+                                Icon(
                                   Icons.circle,
                                   size: 9,
-                                  color: orange,
+                                  color: context.deen.warm,
                                 ),
                                 const SizedBox(width: 6),
                                 Expanded(
                                   child: Text(
-                                    'أبرز المدينين وحسابات للمتابعة',
+                                    'حسابات للمتابعة',
                                     style: appText(14, weight: FontWeight.w800),
                                   ),
                                 ),
@@ -539,10 +521,10 @@ class HomeScreen extends StatelessWidget {
                               ],
                             ),
                             Text(
-                              'ديون الزبائن والأرصدة الدائنة التي تحتاج متابعة',
+                              'زبائن عليهم دين أو لهم رصيد',
                               style: appText(
                                 11,
-                                color: muted,
+                                color: context.deen.muted,
                                 weight: FontWeight.w600,
                               ),
                             ),
@@ -552,12 +534,22 @@ class HomeScreen extends StatelessWidget {
                                 margin: const EdgeInsets.only(bottom: 6),
                                 padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(
-                                  color: creditLimitStatus((p['balance'] as num?) ?? 0, p['creditLimit']).needsWarning
-                                      ? creditRosePale : const Color(0xFFF7F8FB),
+                                  color:
+                                      creditLimitStatus(
+                                        (p['balance'] as num?) ?? 0,
+                                        p['creditLimit'],
+                                      ).needsWarning
+                                      ? context.deen.dangerSoft
+                                      : context.deen.inset,
                                   borderRadius: BorderRadius.circular(18),
                                   border: Border.all(
-                                    color: creditLimitStatus((p['balance'] as num?) ?? 0, p['creditLimit']).needsWarning
-                                        ? creditRose : lineColor,
+                                    color:
+                                        creditLimitStatus(
+                                          (p['balance'] as num?) ?? 0,
+                                          p['creditLimit'],
+                                        ).needsWarning
+                                        ? context.deen.danger
+                                        : context.deen.edge,
                                   ),
                                 ),
                                 child: InkWell(
@@ -578,7 +570,8 @@ class HomeScreen extends StatelessWidget {
                                               ),
                                             ),
                                             CreditLimitGauge(
-                                              balance: (p['balance'] as num? ?? 0),
+                                              balance:
+                                                  (p['balance'] as num? ?? 0),
                                               creditLimit: p['creditLimit'],
                                               compact: true,
                                             ),
@@ -588,7 +581,7 @@ class HomeScreen extends StatelessWidget {
                                                 '${p['paymentSchedule']}',
                                                 style: appText(
                                                   11,
-                                                  color: muted,
+                                                  color: context.deen.muted,
                                                 ),
                                               ),
                                           ],
@@ -600,18 +593,39 @@ class HomeScreen extends StatelessWidget {
                                           amount(
                                             ((p['balance'] as num?) ?? 0).abs(),
                                             size: 16,
-                                            color: creditLimitStatus((p['balance'] as num?) ?? 0, p['creditLimit']).needsWarning
-                                                ? creditRose
-                                                : ((p['balance'] as num?) ?? 0) < 0
-                                                ? green : orange,
+                                            color:
+                                                creditLimitStatus(
+                                                  (p['balance'] as num?) ?? 0,
+                                                  p['creditLimit'],
+                                                ).needsWarning
+                                                ? context.deen.danger
+                                                : ((p['balance'] as num?) ??
+                                                          0) <
+                                                      0
+                                                ? context.deen.success
+                                                : context.deen.warm,
                                           ),
                                           Text(
-                                            creditLimitStatus((p['balance'] as num?) ?? 0, p['creditLimit']).needsWarning
-                                                ? creditLimitStatus((p['balance'] as num?) ?? 0, p['creditLimit']).label
-                                                : customerBalanceStatus((p['balance'] as num?) ?? 0),
-                                            style: appText(10,
-                                                color: ((p['balance'] as num?) ?? 0) < 0
-                                                    ? green : muted),
+                                            creditLimitStatus(
+                                                  (p['balance'] as num?) ?? 0,
+                                                  p['creditLimit'],
+                                                ).needsWarning
+                                                ? creditLimitStatus(
+                                                    (p['balance'] as num?) ?? 0,
+                                                    p['creditLimit'],
+                                                  ).label
+                                                : customerBalanceStatus(
+                                                    (p['balance'] as num?) ?? 0,
+                                                  ),
+                                            style: appText(
+                                              10,
+                                              color:
+                                                  ((p['balance'] as num?) ??
+                                                          0) <
+                                                      0
+                                                  ? context.deen.success
+                                                  : context.deen.muted,
+                                            ),
                                           ),
                                         ],
                                       ),
@@ -626,7 +640,7 @@ class HomeScreen extends StatelessWidget {
                     if (recent.isEmpty)
                       Empty(
                         'لا توجد حركات بعد',
-                        'ابدأ بإضافة زبون، ثم سجّل عليه ديناً أو دفعة. الحركات المزامنة تظهر هنا.',
+                        'أضف زبونًا وسجّل دينًا أو دفعة. ستظهر هنا بعد تأكيدها.',
                         action: OutlinedButton.icon(
                           onPressed: () =>
                               open(context, const PartyForm(supplier: false)),
@@ -640,10 +654,10 @@ class HomeScreen extends StatelessWidget {
                           children: [
                             Row(
                               children: [
-                                const Icon(
+                                Icon(
                                   Icons.receipt_long_outlined,
                                   size: 18,
-                                  color: navy,
+                                  color: context.deen.primary,
                                 ),
                                 const SizedBox(width: 6),
                                 Expanded(
@@ -654,7 +668,7 @@ class HomeScreen extends StatelessWidget {
                                 ),
                                 Text(
                                   'تحديث فوري',
-                                  style: appText(11, color: muted),
+                                  style: appText(11, color: context.deen.muted),
                                 ),
                               ],
                             ),
@@ -683,79 +697,129 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-Widget headerAction(IconData icon, String tooltip, VoidCallback onTap) =>
-    Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 3),
-      child: Center(
-        child: Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: .14),
-            border: Border.all(color: Colors.white24),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: IconButton(
-            tooltip: tooltip,
-            onPressed: onTap,
-            icon: Icon(icon, size: 21, color: Colors.white),
-            padding: EdgeInsets.zero,
+Widget headerAction(
+  BuildContext context,
+  IconData icon,
+  String tooltip,
+  VoidCallback onTap,
+) => IconButton(
+  tooltip: tooltip,
+  onPressed: onTap,
+  style: IconButton.styleFrom(
+    backgroundColor: context.deen.inset,
+    foregroundColor: context.deen.primary,
+    side: BorderSide(color: context.deen.edge),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+  ),
+  icon: Icon(icon, size: 21),
+);
+
+class _HomeFigures extends StatelessWidget {
+  const _HomeFigures(this.summary, {required this.offline});
+  final Map summary;
+  final bool offline;
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.deen;
+    Widget tile(
+      String label,
+      String key,
+      IconData icon,
+      Color fill,
+      Color tint,
+    ) => Expanded(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, color: tint, size: 16),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: appText(12, weight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (summary[key] == null)
+                Text('غير متاح', style: appText(14, color: colors.secondary))
+              else
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: amount(summary[key], size: 22, color: colors.text),
+                ),
+            ],
           ),
         ),
       ),
     );
-
-class BalanceBox extends StatelessWidget {
-  const BalanceBox(
-    this.label,
-    this.value,
-    this.icon,
-    this.caption,
-    this.accent, {
-    super.key,
-  });
-  final String label, caption;
-  final dynamic value;
-  final IconData icon;
-  final Color accent;
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: lavender,
-      borderRadius: BorderRadius.circular(24),
-      border: Border.all(color: const Color(0xFFD5DAF3)),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(child: Text(label, style: appText(12))),
-            Container(
-              width: 24,
-              height: 24,
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, size: 14, color: accent),
+    Widget row(Widget first, Widget second) => IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [first, const SizedBox(width: 9), second],
+      ),
+    );
+    return Surface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'ملخص الحسابات',
+            style: appText(17, weight: FontWeight.w900),
+          ),
+          if (offline)
+            Text(
+              'آخر ملخص محفوظ على الجهاز',
+              style: appText(11, color: colors.secondary),
             ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: FittedBox(child: amount(value, size: 30)),
-        ),
-        const SizedBox(height: 14),
-        Text(
-          '• $caption',
-          style: appText(10, color: secondaryText, weight: FontWeight.w600),
-        ),
-      ],
-    ),
-  );
+          const SizedBox(height: 10),
+          row(
+            tile(
+              'لي على الزبائن',
+              'receivables',
+              Icons.people_outline,
+              colors.soft,
+              colors.primary,
+            ),
+            tile(
+              'عليّ للموردين',
+              'payables',
+              Icons.local_shipping_outlined,
+              colors.peach,
+              colors.warm,
+            ),
+          ),
+          const SizedBox(height: 9),
+          row(
+            tile(
+              offline ? 'المقبوض' : 'المقبوض اليوم',
+              'received',
+              Icons.south_west,
+              colors.mint,
+              colors.success,
+            ),
+            tile(
+              offline ? 'المدفوع' : 'المدفوع اليوم',
+              'paid',
+              Icons.north_east,
+              colors.inset,
+              colors.primary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class ShopDrawer extends StatelessWidget {
@@ -778,11 +842,11 @@ class ShopDrawer extends StatelessWidget {
     }) => Padding(
       padding: EdgeInsets.only(bottom: featured ? 10 : 4),
       child: Material(
-        color: featured ? lavender : Colors.white,
+        color: featured ? context.deen.soft : context.deen.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
           side: featured
-              ? const BorderSide(color: Color(0xFFD5DAF3))
+              ? BorderSide(color: context.deen.edge)
               : BorderSide.none,
         ),
         child: InkWell(
@@ -796,11 +860,11 @@ class ShopDrawer extends StatelessWidget {
                   width: 40,
                   height: 40,
                   decoration: BoxDecoration(
-                    color: featured ? Colors.white : const Color(0xFFF7F8FB),
+                    color: featured ? context.deen.surface : context.deen.inset,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: lineColor),
+                    border: Border.all(color: context.deen.edge),
                   ),
-                  child: Icon(icon, color: navy, size: 22),
+                  child: Icon(icon, color: context.deen.primary, size: 22),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -812,7 +876,7 @@ class ShopDrawer extends StatelessWidget {
                         subtitle,
                         style: appText(
                           11,
-                          color: muted,
+                          color: context.deen.muted,
                           weight: FontWeight.w600,
                         ),
                       ),
@@ -840,11 +904,11 @@ class ShopDrawer extends StatelessWidget {
                     height: 56,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: navy,
+                      color: context.deen.solid,
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
-                      s.shopName.characters.first,
+                      s.shopName.isEmpty ? 'د' : s.shopName.characters.first,
                       style: appText(
                         26,
                         weight: FontWeight.w900,
@@ -865,11 +929,11 @@ class ShopDrawer extends StatelessWidget {
                         ),
                         Text(
                           'المالك: ${s.settings?['ownerName'] ?? ''}',
-                          style: appText(12, color: secondaryText),
+                          style: appText(12, color: context.deen.secondary),
                         ),
                         Text(
                           'المستخدم الحالي: ${s.currentUserName} (${s.isOwner ? 'المالك' : 'عامل'})',
-                          style: appText(11, color: navy),
+                          style: appText(11, color: context.deen.primary),
                         ),
                         const SizedBox(height: 4),
                         SoftTag(
@@ -881,10 +945,10 @@ class ShopDrawer extends StatelessWidget {
                   IconButton(
                     onPressed: () => Navigator.pop(context),
                     tooltip: 'إغلاق القائمة',
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.close,
                       size: 18,
-                      color: secondaryText,
+                      color: context.deen.secondary,
                     ),
                     visualDensity: VisualDensity.compact,
                   ),
@@ -899,6 +963,8 @@ class ShopDrawer extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
+                  const AppearancePicker(),
+                  const SizedBox(height: 12),
                   if (s.isOwner)
                     tile(
                       'الاشتراك والتجديد',
@@ -922,11 +988,15 @@ class ShopDrawer extends StatelessWidget {
                         ? 'اسم المتجر، الهواتف، إعدادات الحساب'
                         : 'اسمي ورقم جوالي وتغيير كلمة المرور',
                     Icons.settings_outlined,
-                    () => go(s.isOwner ? const SettingsScreen() : const WorkerProfileScreen()),
+                    () => go(
+                      s.isOwner
+                          ? const SettingsScreen()
+                          : const WorkerProfileScreen(),
+                    ),
                   ),
                   tile(
                     'الحفظ واستعادة البيانات',
-                    'استرجاع بيانات المحل المتزامنة من أي جهاز',
+                    'استعادة بيانات المحل على جهاز آخر',
                     Icons.cloud_outlined,
                     () => go(const BackupScreen()),
                   ),
@@ -954,23 +1024,22 @@ class ShopDrawer extends StatelessWidget {
                     Icons.support_agent_outlined,
                     () => go(const TechnicalSupportScreen()),
                   ),
-
                 ],
               ),
             ),
             Container(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
-              decoration: const BoxDecoration(
-                color: Color(0xFFF8FAFC),
-                border: Border(top: BorderSide(color: lineColor)),
+              decoration: BoxDecoration(
+                color: context.deen.inset,
+                border: Border(top: BorderSide(color: context.deen.edge)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   DesignButton(
                     'تسجيل الخروج / تبديل الحساب',
-                    background: paleOrange,
-                    foreground: orange,
+                    background: context.deen.peach,
+                    foreground: context.deen.warm,
                     onTap: () async {
                       if (!await confirm(
                         context,
@@ -994,7 +1063,7 @@ class ShopDrawer extends StatelessWidget {
                           ? 'تطبيق دفتر دين · الإصدار ‎${snapshot.data}‎'
                           : 'تطبيق دفتر دين · حفظ ومزامنة البيانات',
                       textAlign: TextAlign.center,
-                      style: appText(10, color: muted),
+                      style: appText(10, color: context.deen.muted),
                     ),
                   ),
                 ],

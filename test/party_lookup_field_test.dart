@@ -48,7 +48,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(chosen?['id'], '2');
-    expect(find.text('تم اختيار الزبون: ليان العصمي'), findsOneWidget);
+    expect(find.text('تم اختيار الزبون: ليان العصمي · ليان · 0599999999'), findsOneWidget);
     expect(find.byType(Navigator), findsOneWidget); // No new route opened.
 
     // Editing the name clears the selected party ID; a new suggestion must be

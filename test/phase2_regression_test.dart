@@ -170,7 +170,7 @@ void main() {
     await t.enterText(find.byKey(const Key('transaction-amount')), '30');
     t.testTextInput.hide();
     await t.pumpAndSettle();
-    const label = 'تأكيد وحفظ الدفعة في دفتر دين ✓';
+    const label = 'حفظ الدفعة';
     Future<void> save(String button) async {
       await t.runAsync(() async {
         await t.tap(find.text(button));

@@ -126,15 +126,18 @@ void main() {
       await pumpNetwork(t);
       await enter(t, 'المبلغ — شيكل', '100');
       await tap(t, 'تحويل بنكي');
-      await tap(t, 'الحوالة لم تصل بعد');
-      expect(find.text('الرصيد يبقى كما هو حتى وصول الحوالة'), findsOneWidget);
-      final share = t.widget<CheckboxListTile>(
-        find.widgetWithText(
-          CheckboxListTile,
-          'فتح مسودة إيصال عبر واتساب بعد الحفظ',
-        ),
-      );
-      expect(share.value, isFalse);
+      final share = find.byKey(const Key('payment-receipt'));
+      expect(t.widget<CheckboxListTile>(share).value, isFalse);
+      await tap(t, 'فتح الإيصال في واتساب');
+      expect(t.widget<CheckboxListTile>(share).value, isTrue);
+      await tap(t, 'لم أستلم الحوالة بعد');
+      expect(find.text('الرصيد لن يتغيّر الآن'), findsOneWidget);
+      expect(find.text('125.50 ₪', findRichText: true), findsOneWidget);
+      expect(share, findsNothing);
+      await tap(t, 'لم أستلم الحوالة بعد');
+      expect(t.widget<CheckboxListTile>(share).value, isFalse);
+      await tap(t, 'لم أستلم الحوالة بعد');
+      expect(share, findsNothing);
       await tap(t, 'حفظ الدفعة');
       expect(sent!['pendingConfirmation'], isTrue);
       expect(sent!['method'], 'Bank');
@@ -265,7 +268,7 @@ void main() {
     await tap(t, 'آخر حركة');
     await tap(t, 'عرض النتائج');
     expect(lastSort, 'recent');
-    await t.drag(find.byType(ListView), const Offset(0, 800));
+    await t.drag(find.byKey(const Key('catalog-scroll')), const Offset(0, 800));
     await pumpNetwork(t);
     expect(t.takeException(), isNull);
   });
@@ -370,7 +373,7 @@ void main() {
         findsOneWidget);
     expect(find.widgetWithText(OutlinedButton, 'إملاء وصف الحركة'),
         findsNothing);
-    expect(find.textContaining('التاريخ والوقت تلقائيًا'), findsOneWidget);
+    expect(find.textContaining('التاريخ والوقت تلقائيًا'), findsNothing);
     expect(find.text('اسم الدافع / المستلم (اختياري):'), findsNothing);
     expect(find.byType(Navigator), findsOneWidget);
 
@@ -394,7 +397,7 @@ void main() {
     expect(find.text('اسم الدافع / المستلم (اختياري):'), findsNothing);
     await t.enterText(sender, 'سارة أحمد');
     await t.enterText(
-      find.widgetWithText(TextFormField, 'وصف الحركة (اختياري)'),
+      find.widgetWithText(TextFormField, 'ملاحظة (اختياري)'),
       'دفعة من حوالة بنكية',
     );
     final before = DateTime.now().toUtc();

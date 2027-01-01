@@ -118,9 +118,9 @@ void main() {
       await settle(t);
       final list = find.descendant(
         of: find.byType(CatalogScreen),
-        matching: find.byType(ListView),
+        matching: find.byKey(const Key('catalog-scroll')),
       );
-      final scroll = t.widget<ListView>(list).controller!;
+      final scroll = t.widget<CustomScrollView>(list).controller!;
       Future<void> end() async {
         for (var i = 0; i < 8; i++) {
           scroll.jumpTo(scroll.position.maxScrollExtent);

@@ -8,16 +8,18 @@ class AccountActions extends StatelessWidget {
     super.key,
     required this.supplier,
     required this.onAction,
-    this.onHistory,
+    required this.onStatement,
+    this.overview = false,
     this.credit = false,
   });
   final bool supplier, credit;
   final ValueChanged<String> onAction;
-  final VoidCallback? onHistory;
+  final VoidCallback onStatement;
+  final bool overview;
 
   @override
   Widget build(BuildContext context) {
-    final list = onHistory != null;
+    final list = overview;
     Widget pair(Widget first, Widget second) => IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -48,7 +50,7 @@ class AccountActions extends StatelessWidget {
       children: [
         pair(
           FilledButton.icon(
-            key: const Key('account-invoice'),
+            key: Key(list ? 'accounts-invoice' : 'account-invoice'),
             onPressed: () => onAction(supplier ? 'Purchase' : 'Debt'),
             icon: const Icon(Icons.add_rounded, size: 19),
             label: Text(
@@ -61,7 +63,7 @@ class AccountActions extends StatelessWidget {
             ),
           ),
           OutlinedButton(
-            key: const Key('account-payment'),
+            key: Key(list ? 'accounts-payment' : 'account-payment'),
             onPressed: () => onAction('Payment'),
             child: Text(
               supplier
@@ -74,20 +76,17 @@ class AccountActions extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 9),
-        if (list)
-          pair(
-            returns,
-            OutlinedButton(
-              key: const Key('account-history'),
-              onPressed: onHistory,
-              child: Text(
-                supplier ? 'كشف الموردين' : 'كشف الزبائن',
-                textAlign: TextAlign.center,
-              ),
-            ),
-          )
-        else
+        pair(
           returns,
+          OutlinedButton(
+            key: Key(list ? 'account-history' : 'open-account-statement'),
+            onPressed: onStatement,
+            child: Text(
+              list ? (supplier ? 'كشف الموردين' : 'كشف الزبائن') : 'كشف الحساب',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
       ],
     );
   }

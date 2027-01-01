@@ -100,6 +100,9 @@ void main() {
           },
         ]));
       }
+      if (request.path == '/api/parties/customer-1/statement') {
+        return response({'party':{...party(),'balance':420,'creditLimit':500},'entries':[],'openingBalance':420,'closingBalance':420});
+      }
       if (request.path == '/api/customers/overview') {
         return response({
           'total': 1, 'outstanding': 420, 'owing': 1,
@@ -111,7 +114,7 @@ void main() {
     },
   );
 
-  testWidgets('TC-18 limit warning stays visible once, full breakdown in action sheet',
+  testWidgets('TC-18 limit warning stays visible once, full breakdown on customer card',
       (tester) async {
     tester.view.physicalSize = const Size(390, 900);
     tester.view.devicePixelRatio = 1;
@@ -124,13 +127,16 @@ void main() {
     expect(find.text('اقترب من الحدّ'),findsOneWidget);
     expect(find.byType(CreditLimitGauge),findsNothing);
     expect(find.text('عليه دين'),findsOneWidget);
-    expect(find.text('تسجيل دين'),findsNothing);
+    expect(find.byKey(const Key('accounts-invoice')),findsOneWidget);
+    expect(find.byKey(const Key('account-invoice')),findsNothing);
     expect(tester.getSize(find.byType(AccountRow)).height,lessThan(100));
     await tester.tap(find.byType(AccountRow));
     await pumpNetwork(tester);
     expect(find.byType(CreditLimitGauge),findsOneWidget);
-    expect(find.text('تسجيل دين'), findsOneWidget);
-    expect(find.text('قبض دفعة'), findsOneWidget);
+    expect(find.text('بطاقة حساب زبون'),findsOneWidget);
+    expect(find.byType(BottomSheet),findsNothing);
+    expect(find.text('تسجيل دين').hitTestable(), findsOneWidget);
+    expect(find.text('قبض دفعة').hitTestable(), findsOneWidget);
     expect(find.text('كشف الحساب'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

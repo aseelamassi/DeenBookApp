@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:uuid/uuid.dart';
 
 import '../core/api.dart';
+import '../core/contact_phone.dart';
 import '../core/format.dart';
 import '../core/ledger.dart';
 import '../core/supplier_invoice_note.dart';
@@ -535,6 +536,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
     reference.clear();
     method = result.method;
     waiting = result.waiting;
+    receipt = false;
     keepChange = false;
     counterparty.text = kind == 'Payment' || supplier
         ? ''
@@ -810,17 +812,18 @@ class _TransactionScreenState extends State<TransactionScreen> {
           );
         } catch (_) {
           if (mounted) {
-            message(
-              context,
-              'حُفظت الدفعة، وتعذّر فتح المشاركة. يمكنك مشاركتها من كشف الحساب.',
-            );
+            message(context, 'حُفظت الدفعة، وتعذّر فتح الإيصال.');
           }
         }
       }
       if (mounted) {
         message(
           context,
-          queued ? 'حُفظت الحركة على الجهاز' : 'حُفظت الحركة على الحساب',
+          queued && receipt && isCustomerPayment && !pendingTransfer
+              ? 'حُفظت الدفعة على الجهاز دون فتح الإيصال.'
+              : queued
+              ? 'حُفظت الحركة على الجهاز'
+              : 'حُفظت الحركة على الحساب',
         );
         Navigator.pop(context, true);
       }
@@ -910,6 +913,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
       },
       onSelected: (chosen) {
         setState(() {
+          if (party?['id'] != chosen?['id']) receipt = false;
           party = chosen;
           if (kind != 'Payment' && !supplier) {
             counterparty.text = '${chosen?['name'] ?? ''}';
@@ -1474,13 +1478,18 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                         method != 'Cash')
                                       CheckboxListTile(
                                         contentPadding: EdgeInsets.zero,
-                                        title: const Text('الحوالة لم تصل بعد'),
+                                        key: const Key('wait-for-transfer'),
+                                        title: const Text(
+                                          'لم أستلم الحوالة بعد',
+                                        ),
                                         subtitle: const Text(
-                                          'لا تغيّر الرصيد أو المقبوضات حتى يؤكد الخادم وصولها، وتُقيد بتاريخ التأكيد.',
+                                          'تُحسب الدفعة يوم تأكيد وصول الحوالة.',
                                         ),
                                         value: waiting,
-                                        onChanged: (v) =>
-                                            setState(() => waiting = v!),
+                                        onChanged: (v) => setState(() {
+                                          waiting = v == true;
+                                          if (waiting) receipt = false;
+                                        }),
                                       ),
                                   ],
                                 ),
@@ -1854,14 +1863,18 @@ class _TransactionScreenState extends State<TransactionScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  Text(
-                                    isInvoice
-                                        ? (supplier
-                                              ? 'بيان الفاتورة في السجل (اختياري):'
-                                              : 'ملاحظات الفاتورة (اختياري)')
-                                        : 'البيان / الملاحظة (اختياري):',
-                                    style: appText(12, weight: FontWeight.w800),
-                                  ),
+                                  if (!isCustomerPayment)
+                                    Text(
+                                      isInvoice
+                                          ? (supplier
+                                                ? 'بيان الفاتورة في السجل (اختياري):'
+                                                : 'ملاحظات الفاتورة (اختياري)')
+                                          : 'البيان / الملاحظة (اختياري):',
+                                      style: appText(
+                                        12,
+                                        weight: FontWeight.w800,
+                                      ),
+                                    ),
                                   if (supplier && isInvoice && itemMode) ...[
                                     const SizedBox(height: 4),
                                     Row(
@@ -1884,18 +1897,25 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                       ],
                                     ),
                                   ],
-                                  const SizedBox(height: 10),
+                                  if (!isCustomerPayment)
+                                    const SizedBox(height: 10),
                                   field(
                                     note,
-                                    supplier && isInvoice
+                                    isCustomerPayment
+                                        ? 'ملاحظة (اختياري)'
+                                        : supplier && isInvoice
                                         ? 'تفاصيل البضاعة المستلمة أو ملاحظة'
                                         : supplier && kind == 'Return'
                                         ? 'تفاصيل البضاعة المرتجعة (اختياري)'
                                         : 'وصف الحركة (اختياري)',
-                                    lines: supplier && isInvoice ? 2 : 3,
+                                    lines:
+                                        isCustomerPayment ||
+                                            (supplier && isInvoice)
+                                        ? 2
+                                        : 3,
                                     max: 2000,
                                   ),
-                                  if (timestampOnSave)
+                                  if (timestampOnSave && !isCustomerPayment)
                                     Padding(
                                       padding: const EdgeInsets.only(top: 10),
                                       child: Text(
@@ -2062,7 +2082,7 @@ class _TransactionScreenState extends State<TransactionScreen> {
                                 children: [
                                   Text(
                                     pendingTransfer
-                                        ? 'الرصيد يبقى كما هو حتى وصول الحوالة'
+                                        ? 'الرصيد لن يتغيّر الآن'
                                         : 'الرصيد بعد الحفظ',
                                   ),
                                   amount(next.abs() / 100),
@@ -2082,23 +2102,29 @@ class _TransactionScreenState extends State<TransactionScreen> {
                           ),
                         ),
                       if (modern &&
-                          !supplier &&
-                          kind == 'Payment' &&
-                          pending == null)
+                          isCustomerPayment &&
+                          party != null &&
+                          pending == null &&
+                          !pendingTransfer &&
+                          !Scope.of(context).isOffline)
                         CheckboxListTile(
+                          key: const Key('payment-receipt'),
                           contentPadding: EdgeInsets.zero,
-                          title: const Text(
-                            'فتح مسودة إيصال عبر واتساب بعد الحفظ',
+                          title: Text(
+                            internationalContactPhone(
+                                      '${party?['phone'] ?? ''}',
+                                    ) ==
+                                    null
+                                ? 'مشاركة الإيصال'
+                                : 'فتح الإيصال في واتساب',
                           ),
-                          subtitle: Text(
-                            pendingTransfer
-                                ? 'يتاح الإيصال بعد تأكيد وصول الحوالة.'
-                                : 'تراجع الرسالة وترسلها بنفسك.',
+                          subtitle: const Text(
+                            'بعد الحفظ، راجع الإيصال وأرسله بنفسك.',
                           ),
-                          value: receipt && !pendingTransfer,
-                          onChanged: pendingTransfer || busy
+                          value: receipt,
+                          onChanged: busy
                               ? null
-                              : (v) => setState(() => receipt = v!),
+                              : (v) => setState(() => receipt = v == true),
                         ),
                       if (isCustomerDebt && party != null) ...[
                         Builder(

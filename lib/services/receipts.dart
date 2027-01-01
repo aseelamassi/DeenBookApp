@@ -57,6 +57,7 @@ class Receipts {
   static String statementText(
     Json source,
     String shop, {
+    DateTimeRange? range,
     List<ShopCollectionAccount> collectionAccounts = const [],
   }) {
     final s = confirmedStatement(source);
@@ -64,6 +65,7 @@ class Receipts {
     return [
       shop,
       'كشف حساب ${s['party']['name']}',
+      if (range != null) 'من ${day(range.start)} إلى ${day(range.end)}',
       ...statementNotices(s),
       'رصيد بداية الفترة: ${balance(s['openingBalance'])}',
       for (final e in s['entries'] as List<Json>)
@@ -83,10 +85,16 @@ class Receipts {
     BuildContext context,
     Json s,
     String shop, {
+    DateTimeRange? range,
     List<ShopCollectionAccount> collectionAccounts = const [],
   }) => draft(
     context,
-    statementText(s, shop, collectionAccounts: collectionAccounts),
+    statementText(
+      s,
+      shop,
+      range: range,
+      collectionAccounts: collectionAccounts,
+    ),
     '${s['party']['phone'] ?? ''}',
   );
   static Future<bool> confirmTransfer(BuildContext context, Json entry) async {

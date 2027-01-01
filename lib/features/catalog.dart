@@ -192,7 +192,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
   List<Json> rows = [];
   Json? overview;
   int page = 0, total = 0, request = 0;
-  bool busy = true, editProducts = false, showPriceNotice = true;
+  bool busy = true, editProducts = false, _partial = false;
+  int? _allCount;
   bool _loading = false, _refreshQueued = false;
   String? error, filter, category;
   String sort = 'balance';
@@ -274,6 +275,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
       final result = <Json>[if (append) ...rows];
       final seen = result.map((r) => r['id']).toSet();
       var count = 0;
+      var partial = append && _partial;
       var loadedPage = firstPage;
       // Replace the whole visible window at once. Keep existing rows on
       // failure and ignore stale pages returned after a search or filter change.
@@ -291,6 +293,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
         );
         if (!mounted || id != request || query != _query) return;
         count = (data['total'] as num).toInt();
+        partial = partial || data['offlinePartial'] == true;
         loadedPage = n;
         final items = data['items'] as List;
         for (final item in items.whereType<Map>()) {
@@ -302,13 +305,22 @@ class _CatalogScreenState extends State<CatalogScreen> {
       }
       Json? stats = overview;
       if (session.ledgerV2 && !append) {
-        stats = products
-            ? {
-                'categories': (await api.get(
-                  '/api/products/categories',
-                ))['items'],
-              }
-            : await api.get('/api/${widget.mode}/overview');
+        try {
+          if (products) {
+            final data = await api.get('/api/products/categories');
+            stats = {
+              'categories': data['items'],
+              'offlinePartial': data['offlinePartial'],
+            };
+          } else {
+            stats = await api.get('/api/${widget.mode}/overview');
+          }
+        } on ApiFailure catch (e) {
+          if (e.status == 401 || e.status == 403) rethrow;
+          // Keep the fetched rows usable even if no summary is cached.
+          // A missing financial total must never appear as a zero balance.
+          stats = null;
+        }
       }
       if (!mounted || id != request || query != _query) return;
       setState(() {
@@ -317,6 +329,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
         total = count;
         page = loadedPage;
         overview = stats;
+        _partial = partial;
+        if (query.$2.isEmpty && query.$4 == null && query.$5 == null) {
+          _allCount = count;
+        }
         error = null;
       });
     } catch (e) {
@@ -346,7 +362,11 @@ class _CatalogScreenState extends State<CatalogScreen> {
   Future<void> transact(String kind, [Json? party]) async {
     await open(
       context,
-      TransactionScreen(kind: kind, party: party, supplier: supplier),
+      TransactionScreen(
+        kind: kind,
+        party: party,
+        supplier: supplier || kind == 'Purchase',
+      ),
     );
     if (mounted) load(background: !products);
   }
@@ -356,6 +376,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
       Navigator.pop(context, p);
       return;
     }
+    _searchFocus.unfocus();
     await open(
       context,
       products
@@ -406,131 +427,160 @@ class _CatalogScreenState extends State<CatalogScreen> {
     );
   }
 
-  Future<void> _chooseAccount(Json p) async {
-    if (widget.picker) return details(p);
-    final supplierAccount = supplier;
-    final value = (p['balance'] as num?) ?? 0;
-    final nick = '${p['nickname'] ?? ''}'.trim();
-    final detail = [
-      for (final key in [
-        if (supplier) 'category',
-        'paymentSchedule',
-        'lastNote',
-      ])
-        if ('${p[key] ?? ''}'.trim().isNotEmpty) '${p[key]}',
-    ].join(' · ');
-    final result = await _sheet(
-      '${p['name']}${nick.isEmpty ? '' : ' ($nick)'}',
-      (c) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (detail.isNotEmpty)
-            Text(detail, style: appText(12, color: c.deen.secondary)),
-          for (final key in ['phone', 'alternatePhone'])
-            if ('${p[key] ?? ''}'.trim().isNotEmpty)
-              _AccountPhone(
-                '${p[key]}',
-                label: key == 'alternatePhone'
-                    ? '${p['alternateContact'] ?? 'رقم إضافي'}'
-                    : null,
-              ),
-          const SizedBox(height: 6),
-          _balanceBanner(c, {
-            'party': p,
-            'unconfirmedParty': p['unconfirmedParty'] == true,
-          }),
-          if (!supplier)
-            CreditLimitGauge(balance: value, creditLimit: p['creditLimit']),
-          const SizedBox(height: 14),
-          AccountActions(
-            supplier: supplier,
-            credit: value < 0,
-            onAction: (kind) => Navigator.pop(c, kind),
-          ),
-          const SizedBox(height: 9),
-          OutlinedButton.icon(
-            key: const Key('open-account-statement'),
-            icon: const Icon(Icons.receipt_long_outlined, size: 18),
-            onPressed: () => Navigator.pop(c, 'statement'),
-            label: const Text('كشف الحساب'),
-          ),
-          if (supplier)
-            TextButton(
-              onPressed: () => Navigator.pop(c, 'supplierDetails'),
-              child: const Text('تفاصيل المورد'),
-            ),
-        ],
-      ),
-    );
-    if (!mounted || result == null || supplierAccount != supplier) return;
-    if (result == 'supplierDetails') return details(p);
-    if (result == 'statement') {
-      await open(context, PartyDetail(id: p['id']));
-      if (mounted) await load(background: true);
-      return;
-    }
-    await transact(result, p);
+  Future<void> _history() async {
+    await open(context, HistoryScreen(suppliers: supplier));
+    if (mounted) await load(background: true);
   }
 
-  Future<void> _summary() async {
-    final stats = overview;
-    final result = await _sheet(
-      supplier ? 'ملخص الموردين' : 'ملخص الزبائن',
-      (c) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            supplier ? 'علينا للموردين' : 'لنا عند الزبائن',
-            style: appText(13, color: c.deen.secondary),
+  Widget _heading() => Row(
+    children: [
+      Expanded(
+        child: Text(
+          products
+              ? 'الأصناف'
+              : supplier
+              ? 'حسابات الموردين'
+              : 'حسابات الزبائن',
+          style: appText(17, weight: FontWeight.w900),
+        ),
+      ),
+      if (!supplier && !products && widget.showVoice)
+        IconButton(
+          tooltip: 'تسجيل بالصوت',
+          onPressed: () => open(context, const TransactionScreen(voice: true)),
+          icon: const Icon(Icons.mic_none_rounded, size: 21),
+        ),
+      TextButton.icon(
+        onPressed: add,
+        icon: const Icon(Icons.add, size: 17),
+        label: Text(
+          products
+              ? 'صنف جديد'
+              : supplier
+              ? 'مورد جديد'
+              : 'زبون جديد',
+        ),
+      ),
+    ],
+  );
+
+  Widget _productActions() => IntrinsicHeight(
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: FilledButton.icon(
+            key: const Key('product-purchase'),
+            onPressed: () => transact('Purchase'),
+            icon: const Icon(Icons.add_rounded, size: 19),
+            label: const Text('فاتورة شراء', textAlign: TextAlign.center),
           ),
-          if (stats?['outstanding'] != null)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: amount(stats!['outstanding']),
-              ),
-            )
-          else
-            const Text('الإجمالي غير متاح الآن'),
-          if (stats != null)
-            Wrap(
-              spacing: 14,
-              runSpacing: 4,
-              children: [
-                for (final item in [
-                  ('total', 'الكل'),
-                  ('owing', supplier ? 'علينا لهم' : 'عليهم دين'),
-                  ('credit', supplier ? 'لنا عندهم' : 'لهم رصيد'),
-                  ('settled', 'حسابات صافية'),
-                ])
-                  if (stats[item.$1] != null)
-                    Text(
-                      '${item.$2}  ${stats[item.$1]}',
-                      style: appText(12, color: c.deen.secondary),
-                    ),
-              ],
+        ),
+        const SizedBox(width: 9),
+        Expanded(
+          child: OutlinedButton(
+            key: const Key('product-edit'),
+            onPressed: () => setState(() => editProducts = !editProducts),
+            child: Text(
+              editProducts ? 'إنهاء التعديل' : 'تعديل الأسعار',
+              textAlign: TextAlign.center,
             ),
-          const SizedBox(height: 16),
-          AccountActions(
-            supplier: supplier,
-            onAction: (v) => Navigator.pop(c, v),
-            onHistory: () => Navigator.pop(c, 'history'),
           ),
+        ),
+      ],
+    ),
+  );
+
+  // Only render section totals in the unfiltered view. The page size and
+  // the number of rows currently visible are not totals.
+  Widget _summary() {
+    final colors = context.deen;
+    final stats = overview;
+    final count = products ? _allCount : stats?['total'] ?? _allCount;
+    final categories = stats?['categories'] as List?;
+    final outstanding = stats?['outstanding'];
+    Widget metric(String title, Widget value, {int flex = 1}) => Expanded(
+      flex: flex,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: appText(12, color: colors.secondary)),
+          const SizedBox(height: 4),
+          FittedBox(fit: BoxFit.scaleDown, child: value),
         ],
       ),
     );
-    if (!mounted || result == null) return;
-    if (result == 'history') {
-      await open(context, HistoryScreen(suppliers: supplier));
-      if (mounted) await load(background: true);
-    } else {
-      await transact(result);
-    }
+    Widget number(dynamic value) => Text(
+      value?.toString() ?? '—',
+      style: appText(23, weight: FontWeight.w900, height: 1.2),
+    );
+    return Material(
+      key: const Key('catalog-summary'),
+      color: colors.panel,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(panelRadius),
+        side: BorderSide(color: colors.edge),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_partial || stats?['offlinePartial'] == true)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  'حسب البيانات على الجهاز',
+                  style: appText(11, color: colors.secondary),
+                ),
+              ),
+            Row(
+              children: [
+                if (products)
+                  metric('عدد الأصناف', number(count))
+                else
+                  metric(
+                    supplier ? 'ما علينا للموردين' : 'إجمالي ديون الزبائن',
+                    outstanding is num
+                        ? amount(outstanding, size: 23)
+                        : number(null),
+                    flex: 2,
+                  ),
+                Container(
+                  width: 1,
+                  height: 38,
+                  color: colors.edge,
+                  margin: const EdgeInsets.symmetric(horizontal: 14),
+                ),
+                if (products)
+                  metric('عدد الفئات', number(categories?.length))
+                else
+                  metric(
+                    supplier ? 'عدد الموردين' : 'عدد الزبائن',
+                    number(count),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (products)
+              _productActions()
+            else
+              AccountActions(
+                supplier: supplier,
+                onAction: transact,
+                overview: true,
+                onStatement: _history,
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   Map<String, String> get _otherFilters => {
-    'settled': 'حسابات صافية',
+    'settled': overview?['settled'] == null
+        ? 'حسابات صافية'
+        : "حسابات صافية  ${overview!['settled']}",
     'scheduled': supplier ? 'توريد بموعد' : 'لهم موعد دفع',
     if (supplier)
       'today': 'توريد اليوم'
@@ -641,8 +691,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
   }
 
   Map<String, String> get _mainFilters => {
-    (supplier ? 'owing' : 'debt'): supplier ? 'علينا لهم' : 'عليهم دين',
-    'credit': supplier ? 'لنا عندهم' : 'لهم رصيد',
+    (supplier ? 'owing' : 'debt'): supplier ? 'علينا دين' : 'عليهم دين',
+    'credit': supplier ? 'لنا رصيد' : 'لهم رصيد',
   };
 
   Widget _filterBar() {
@@ -651,6 +701,17 @@ class _CatalogScreenState extends State<CatalogScreen> {
         sort != 'balance' ||
         _otherFilters.containsKey(filter);
     final colors = context.deen;
+    String counted(String label, String key) {
+      final n = overview?[key];
+      if (widget.picker ||
+          search.text.trim().isNotEmpty ||
+          category != null ||
+          n is! num) {
+        return label;
+      }
+      return '$label  $n';
+    }
+
     Widget chip(String label, bool selected, VoidCallback tap, int flex) =>
         Expanded(
           flex: flex,
@@ -699,7 +760,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
             chip('الكل', filter == null && category == null, () => _apply(), 6),
             for (final v in _mainFilters.entries)
               chip(
-                v.value,
+                counted(v.value, v.key == 'debt' ? 'owing' : v.key),
                 filter == v.key,
                 () => _apply(nextFilter: v.key, nextCategory: category),
                 10,
@@ -763,173 +824,178 @@ class _CatalogScreenState extends State<CatalogScreen> {
     },
   );
 
-  Widget _accounts() {
-    final hints = AccountHints(rows, _loadedQuery?.$2 ?? '');
+  Widget _productFilters() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if ((overview?['categories'] as List?)?.isNotEmpty == true ||
+          category != null)
+        DesignChips<String?>(
+          items: {
+            null: 'الكل',
+            for (final c in (overview?['categories'] as List? ?? []))
+              '$c': '$c',
+            category: ?category,
+          },
+          selected: category,
+          onSelected: (v) => _apply(nextCategory: v),
+        ),
+      if (editProducts && !widget.picker)
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'اختر الصنف لتعديله. لن تتغيّر الفواتير السابقة.',
+                style: appText(12, color: context.deen.secondary),
+              ),
+            ),
+            TextButton(
+              onPressed: () => setState(() => editProducts = false),
+              child: const Text('تم'),
+            ),
+          ],
+        ),
+    ],
+  );
+
+  Widget _listEnd(bool filtered) {
+    if (busy) {
+      return const Padding(
+        padding: EdgeInsets.all(24),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (error != null) {
+      return Empty(
+        products ? 'تعذّر عرض الأصناف' : 'تعذّر عرض الحسابات',
+        error!,
+        action: OutlinedButton(
+          onPressed: load,
+          child: const Text('إعادة المحاولة'),
+        ),
+      );
+    }
+    if (rows.isEmpty) {
+      final item = products
+          ? 'صنف'
+          : supplier
+          ? 'مورد'
+          : 'زبون';
+      return Empty(
+        filtered ? 'لا توجد نتائج' : 'القائمة فارغة',
+        filtered ? 'جرّب اسمًا آخر أو اعرض الكل.' : 'أضف أول $item لتبدأ.',
+        action: Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 6,
+          children: [
+            if (filtered)
+              OutlinedButton(
+                onPressed: () {
+                  search.clear();
+                  _apply(clearAll: true);
+                },
+                child: const Text('عرض الكل'),
+              ),
+            OutlinedButton(onPressed: add, child: Text('$item جديد')),
+          ],
+        ),
+      );
+    }
+    if (rows.length < total) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: OutlinedButton(
+          onPressed: () => load(more: true),
+          child: Text('عرض المزيد (${rows.length} / $total)'),
+        ),
+      );
+    }
+    return const SizedBox.shrink();
+  }
+
+  Widget _catalog() {
+    final hints = products ? null : AccountHints(rows, _loadedQuery?.$2 ?? '');
+    final filtered =
+        search.text.trim().isNotEmpty || filter != null || category != null;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    const sides = EdgeInsets.symmetric(horizontal: 14);
     return Width(
-      child: LayoutBuilder(
-        builder: (c, box) {
-          final compact =
-              box.maxHeight < 410 || MediaQuery.viewInsetsOf(c).bottom > 0;
-          final heading = Row(
-            children: [
-              Expanded(
-                child: Text(
-                  supplier ? 'حسابات الموردين' : 'حسابات الزبائن',
-                  style: appText(17, weight: FontWeight.w900),
-                ),
-              ),
-              if (!supplier && widget.showVoice)
-                IconButton(
-                  tooltip: 'تسجيل بالصوت',
-                  onPressed: () =>
-                      open(context, const TransactionScreen(voice: true)),
-                  icon: const Icon(Icons.mic_none_rounded, size: 21),
-                ),
-              TextButton.icon(
-                onPressed: add,
-                icon: const Icon(Icons.add, size: 17),
-                label: Text(supplier ? 'مورد جديد' : 'زبون جديد'),
-              ),
-            ],
-          );
-          final controls = Column(
-            children: [
-              _filterBar(),
-              if (!widget.picker)
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        busy && rows.isEmpty
-                            ? ''
-                            : '${search.text.trim().isEmpty && filter == null && category == null ? 'العدد' : 'النتائج'}  $total',
-                        style: appText(12, color: context.deen.secondary),
+      child: RefreshIndicator(
+        onRefresh: load,
+        child: CustomScrollView(
+          key: const Key('catalog-scroll'),
+          controller: _scroll,
+          physics: const AlwaysScrollableScrollPhysics(),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            SliverToBoxAdapter(
+              child: widget.picker || keyboard
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 4, 14, 2),
+                      child: Column(
+                        children: [_heading(), if (!filtered) _summary()],
                       ),
                     ),
-                    TextButton.icon(
-                      key: const Key('account-summary'),
-                      onPressed: _summary,
-                      icon: const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        size: 18,
-                      ),
-                      label: const Text('ملخص الحسابات'),
-                    ),
-                  ],
-                )
-              else
-                const SizedBox(height: 8),
-            ],
-          );
-          final withSearch =
-              search.text.isNotEmpty || filter != null || category != null;
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
-                child: Column(
-                  children: [
-                    if (!compact && !widget.picker) heading,
-                    _searchBox(),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: RefreshIndicator(
-                  onRefresh: load,
-                  child: ListView.builder(
-                    controller: _scroll,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 26),
-                    itemCount: rows.length + 2,
-                    itemBuilder: (context, i) {
-                      if (i == 0) {
-                        return Column(
-                          children: [
-                            if (compact &&
-                                !widget.picker &&
-                                MediaQuery.viewInsetsOf(context).bottom == 0)
-                              heading,
-                            if (!compact ||
-                                MediaQuery.viewInsetsOf(context).bottom == 0)
-                              controls,
-                            if (error != null)
-                              Empty(
-                                'تعذّر عرض الحسابات',
-                                error!,
-                                action: OutlinedButton(
-                                  onPressed: load,
-                                  child: const Text('إعادة المحاولة'),
-                                ),
-                              ),
-                          ],
-                        );
-                      }
-                      if (i <= rows.length) {
-                        final p = rows[i - 1];
-                        return AccountRow(
-                          key: ValueKey('account-row-${p['id']}'),
-                          party: p,
-                          supplier: supplier,
-                          subtitle: hints.subtitle(p),
-                          first: i == 1,
-                          last: i == rows.length,
-                          onTap: () => _chooseAccount(p),
-                        );
-                      }
-                      if (busy) {
-                        return const Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Center(child: CircularProgressIndicator()),
-                        );
-                      }
-                      if (rows.isEmpty && error == null) {
-                        return Empty(
-                          'لا توجد نتائج',
-                          withSearch
-                              ? 'جرّب اسمًا آخر أو اعرض كل الحسابات.'
-                              : 'أضف أول ${supplier ? 'مورد' : 'زبون'} لتبدأ.',
-                          action: Wrap(
-                            alignment: WrapAlignment.center,
-                            spacing: 6,
-                            children: [
-                              if (withSearch)
-                                OutlinedButton(
-                                  onPressed: () {
-                                    search.clear();
-                                    _apply(clearAll: true);
-                                  },
-                                  child: const Text('عرض الكل'),
-                                ),
-                              OutlinedButton(
-                                onPressed: add,
-                                child: Text(
-                                  supplier ? 'مورد جديد' : 'زبون جديد',
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }
-                      if (rows.length < total) {
-                        return Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: OutlinedButton(
-                            onPressed: () => load(more: true),
-                            child: Text('عرض المزيد (${rows.length} / $total)'),
-                          ),
-                        );
-                      }
-                      return const SizedBox.shrink();
-                    },
+            ),
+            PinnedHeaderSliver(
+              child: ColoredBox(
+                color: context.deen.page,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 9,
                   ),
+                  child: _searchBox(),
                 ),
               ),
-            ],
-          );
-        },
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: sides,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!keyboard) products ? _productFilters() : _filterBar(),
+                    if (filtered && !busy && error == null && rows.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          'النتائج  $total',
+                          style: appText(12, color: context.deen.secondary),
+                        ),
+                      ),
+                    const SizedBox(height: 10),
+                  ],
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: sides,
+              sliver: SliverList.builder(
+                itemCount: rows.length,
+                itemBuilder: (_, i) {
+                  final p = rows[i];
+                  if (products) return productCard(p);
+                  return AccountRow(
+                    key: ValueKey('account-row-${p['id']}'),
+                    party: p,
+                    supplier: supplier,
+                    subtitle: hints!.subtitle(p),
+                    first: i == 0,
+                    last: i == rows.length - 1,
+                    onTap: () => details(p),
+                  );
+                },
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 32),
+                child: _listEnd(filtered),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1000,188 +1066,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
   );
   @override
   Widget build(BuildContext context) {
-    final body = !products
-        ? _accounts()
-        : RefreshIndicator(
-            onRefresh: load,
-            child: Width(
-              child: ListView(
-                controller: _scroll,
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: context.deen.soft,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Icon(
-                          Icons.inventory_2_outlined,
-                          color: context.deen.warm,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'قائمة الأصناف والأسعار',
-                              style: appText(16, weight: FontWeight.w900),
-                            ),
-                            Text(
-                              'أصناف المحل بالقطعة والوزن',
-                              style: appText(11, color: context.deen.muted),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (!widget.picker) ...[
-                        const SizedBox(width: 8),
-                        DesignButton(
-                          'صنف جديد',
-                          icon: Icons.add,
-                          background: context.deen.solid,
-                          foreground: Colors.white,
-                          onTap: add,
-                        ),
-                        PopupMenuButton<String>(
-                          tooltip: 'خيارات الأصناف',
-                          onSelected: (v) {
-                            if (v == 'add') {
-                              add();
-                            } else {
-                              setState(() => editProducts = !editProducts);
-                            }
-                          },
-                          itemBuilder: (_) => [
-                            const PopupMenuItem(
-                              value: 'add',
-                              child: Text('إضافة صنف جديد'),
-                            ),
-                            PopupMenuItem(
-                              value: 'edit',
-                              child: Text(
-                                editProducts
-                                    ? 'إنهاء التعديل'
-                                    : 'تعديل الأصناف والأسعار',
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  _searchBox(),
-                  if (products) ...[
-                    const SizedBox(height: 12),
-                    DesignChips<String?>(
-                      items: {
-                        null: 'الكل',
-                        for (final c
-                            in (overview?['categories'] as List? ?? []))
-                          '$c': '$c',
-                      },
-                      selected: category,
-                      onSelected: (v) {
-                        setState(() => category = v);
-                        load();
-                      },
-                    ),
-                    if (showPriceNotice && !widget.picker) ...[
-                      const SizedBox(height: 14),
-                      Surface(
-                        color: context.deen.soft,
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              Icons.shield_outlined,
-                              size: 19,
-                              color: context.deen.secondary,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'الفواتير السابقة محفوظة',
-                                    style: appText(11, weight: FontWeight.w800),
-                                  ),
-                                  Text(
-                                    'تغيير السعر أو حذف الصنف لا يغيّر الفواتير السابقة.',
-                                    style: appText(
-                                      11,
-                                      color: context.deen.secondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: 'إخفاء التوضيح',
-                              onPressed: () =>
-                                  setState(() => showPriceNotice = false),
-                              icon: Icon(
-                                Icons.close,
-                                size: 16,
-                                color: context.deen.muted,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                  const SizedBox(height: 14),
-                  if (error != null)
-                    Empty(
-                      'تعذّر التحميل',
-                      error!,
-                      action: OutlinedButton(
-                        onPressed: load,
-                        child: const Text('حاول مجدداً'),
-                      ),
-                    ),
-                  if (!busy && rows.isEmpty && error == null)
-                    Empty(
-                      'لا توجد نتائج',
-                      search.text.isNotEmpty ||
-                              filter != null ||
-                              category != null
-                          ? 'جرّب اسمًا آخر أو غيّر خيارات البحث.'
-                          : 'ابدأ بإضافة ${products
-                                ? 'صنف'
-                                : supplier
-                                ? 'مورد'
-                                : 'زبون'} جديد.',
-                      action: OutlinedButton(
-                        onPressed: add,
-                        child: const Text('إضافة الآن'),
-                      ),
-                    ),
-                  ...rows.map(productCard),
-                  if (busy)
-                    const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Center(child: CircularProgressIndicator()),
-                    ),
-                  if (!busy && rows.length < total)
-                    OutlinedButton(
-                      onPressed: () => load(more: true),
-                      child: Text('عرض المزيد (${rows.length} / $total)'),
-                    ),
-                ],
-              ),
-            ),
-          );
+    final body = _catalog();
     return widget.picker
         ? Scaffold(
             appBar: AppBar(
@@ -1464,6 +1349,25 @@ class _PartyFormState extends State<PartyForm> {
   );
 }
 
+String _accountName(Map party) {
+  final name = '${party['name'] ?? ''}'.trim();
+  final alias = '${party['nickname'] ?? ''}'.trim();
+  return alias.isEmpty || alias == name ? name : '$name ($alias)';
+}
+
+Iterable<Widget> _accountNumbers(Map party) sync* {
+  for (final key in ['phone', 'alternatePhone']) {
+    final value = '${party[key] ?? ''}'.trim();
+    if (value.isEmpty) continue;
+    final label = '${party['alternateContact'] ?? ''}'.trim();
+    yield _AccountPhone(
+      value,
+      international: true,
+      label: key == 'alternatePhone' && label.isNotEmpty ? label : null,
+    );
+  }
+}
+
 /// The supplier account includes the full wholesale invoice and payment ledger.
 /// It never depends on the shop's retail product catalog.
 class SupplierDetail extends StatefulWidget {
@@ -1560,7 +1464,7 @@ class _SupplierDetailState extends State<SupplierDetail> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Heading(
-                      '${supplier['name']}',
+                      _accountName(supplier),
                       action: IconButton(
                         tooltip: 'تعديل المورد',
                         icon: const Icon(Icons.edit_outlined),
@@ -1573,11 +1477,7 @@ class _SupplierDetailState extends State<SupplierDetail> {
                         },
                       ),
                     ),
-                    if ('${supplier['phone'] ?? ''}'.isNotEmpty)
-                      _AccountPhone(
-                        '${supplier['phone']}',
-                        international: true,
-                      ),
+                    ..._accountNumbers(supplier),
                     if ('${supplier['category'] ?? ''}'.isNotEmpty)
                       Text(
                         'فئة التوريد: ${supplier['category']}',
@@ -1609,6 +1509,10 @@ class _SupplierDetailState extends State<SupplierDetail> {
               AccountActions(
                 supplier: true,
                 onAction: (kind) => action(supplier, kind),
+                onStatement: () => open(
+                  context,
+                  PartyDetail._statement(id: widget.id, data: statement),
+                ),
               ),
               const SizedBox(height: 14),
               Surface(
@@ -1668,7 +1572,22 @@ class PartyDetail extends StatefulWidget {
     required this.id,
     this.initialVoiceDraft,
     this.onVoiceSaved,
-  });
+  }) : _initialStatement = null,
+       _initialRange = null;
+
+  // The dedicated view reuses the card's statement, including its period.
+  // Only changing the period needs another statement request.
+  const PartyDetail._statement({
+    required this.id,
+    required Json data,
+    DateTimeRange? range,
+  }) : _initialStatement = data,
+       _initialRange = range,
+       initialVoiceDraft = null,
+       onVoiceSaved = null;
+
+  final Json? _initialStatement;
+  final DateTimeRange? _initialRange;
   final String id;
   final VoiceDraft? initialVoiceDraft;
   final VoidCallback? onVoiceSaved;
@@ -1679,9 +1598,15 @@ class PartyDetail extends StatefulWidget {
 class _PartyDetailState extends State<PartyDetail> {
   Future<Json>? future;
   DateTimeRange? range;
+  bool get statementOnly => widget._initialStatement != null;
   @override
   void initState() {
     super.initState();
+    if (statementOnly) {
+      range = widget._initialRange;
+      future = Future.value(widget._initialStatement!);
+      return;
+    }
     final draft = widget.initialVoiceDraft;
     if (draft == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -1714,7 +1639,7 @@ class _PartyDetailState extends State<PartyDetail> {
       '$path/statement',
       query: selected == null ? null : period(selected.start, selected.end),
     );
-    if (selected == null) return statement;
+    if (statementOnly || selected == null) return statement;
     // A date-limited statement carries the closing balance at the cut-off.
     // Use today's card for new payments and credit-limit decisions.
     final current = await api.get(path);
@@ -1728,6 +1653,73 @@ class _PartyDetailState extends State<PartyDetail> {
   void refresh() => setState(() {
     future = load();
   });
+
+  List<Widget> _exports(Json? data, {bool showLabels = false}) {
+    Future<void> export({required bool print}) async {
+      if (data == null) return;
+      final session = Scope.of(context);
+      try {
+        final accounts = collectionAccountsFromSettings(session.settings);
+        if (print) {
+          await Exports.statement(
+            session.shopName,
+            data,
+            range: range,
+            collectionAccounts: accounts,
+          );
+        } else {
+          await Receipts.statement(
+            context,
+            data,
+            session.shopName,
+            range: range,
+            collectionAccounts: accounts,
+          );
+        }
+      } catch (e) {
+        if (mounted) message(context, e);
+      }
+    }
+
+    Widget button(String label, IconData icon, bool print) {
+      final action = data == null ? null : () => export(print: print);
+      if (showLabels) {
+        return Expanded(
+          child: OutlinedButton.icon(
+            onPressed: action,
+            icon: Icon(icon, size: 18),
+            label: Text(label),
+          ),
+        );
+      }
+      return IconButton(
+        tooltip: '$label كشف الحساب',
+        onPressed: action,
+        icon: Icon(icon),
+      );
+    }
+
+    return [
+      button('مشاركة', Icons.share_outlined, false),
+      if (showLabels) const SizedBox(width: 9),
+      button('طباعة', Icons.print_outlined, true),
+    ];
+  }
+
+  Future<void> _choosePeriod() async {
+    final selected = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now(),
+      initialDateRange: range,
+      helpText: 'فترة الكشف',
+      saveText: 'عرض',
+      confirmText: 'عرض',
+    );
+    if (selected == null || !mounted) return;
+    range = selected;
+    refresh();
+  }
 
   Future<void> _editCreditLimit(Json party) async {
     final initial = party['creditLimit'];
@@ -1792,52 +1784,13 @@ class _PartyDetailState extends State<PartyDetail> {
       return Scaffold(
         appBar: AppBar(
           title: Text(
-            data?['party']?['kind'] == 'Supplier'
+            statementOnly
+                ? 'كشف الحساب'
+                : data?['party']?['kind'] == 'Supplier'
                 ? 'بطاقة حساب مورد'
                 : 'بطاقة حساب زبون',
           ),
-          actions: [
-            IconButton(
-              tooltip: 'مشاركة كشف الحساب',
-              onPressed: ready
-                  ? () async {
-                      try {
-                        await Receipts.statement(
-                          context,
-                          data!,
-                          Scope.of(context).shopName,
-                          collectionAccounts: collectionAccountsFromSettings(
-                            Scope.of(context).settings,
-                          ),
-                        );
-                      } catch (e) {
-                        if (context.mounted) message(context, e);
-                      }
-                    }
-                  : null,
-              icon: const Icon(Icons.share_outlined),
-            ),
-            IconButton(
-              tooltip: 'طباعة كشف الحساب',
-              onPressed: ready
-                  ? () async {
-                      try {
-                        await Exports.statement(
-                          Scope.of(context).shopName,
-                          data!,
-                          range: range,
-                          collectionAccounts: collectionAccountsFromSettings(
-                            Scope.of(context).settings,
-                          ),
-                        );
-                      } catch (e) {
-                        if (context.mounted) message(context, e);
-                      }
-                    }
-                  : null,
-              icon: const Icon(Icons.print_outlined),
-            ),
-          ],
+          actions: statementOnly ? null : _exports(ready ? data : null),
         ),
         body: !ready
             ? s.hasError
@@ -1857,103 +1810,136 @@ class _PartyDetailState extends State<PartyDetail> {
                 child: ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
-                    Surface(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Heading(
-                            '${data!['party']['name']}',
-                            action: IconButton(
-                              tooltip: 'تعديل البطاقة',
-                              icon: const Icon(Icons.edit_outlined),
-                              onPressed: () async {
-                                try {
-                                  final p = await Scope.of(
-                                    context,
-                                  ).api.get('/api/parties/${widget.id}');
-                                  if (!context.mounted) return;
-                                  await open(
-                                    context,
-                                    PartyForm(
-                                      supplier: p['kind'] == 'Supplier',
-                                      existing: p,
-                                    ),
-                                  );
-                                  if (mounted) refresh();
-                                } catch (e) {
-                                  if (context.mounted) message(context, e);
-                                }
-                              },
+                    if (statementOnly)
+                      Surface(
+                        key: const Key('statement-header'),
+                        color: context.deen.panel,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              _accountName(data!['party']),
+                              style: appText(18, weight: FontWeight.w900),
                             ),
-                          ),
-                          for (final key in ['phone', 'alternatePhone'])
-                            if ('${data['party'][key] ?? ''}'.isNotEmpty)
-                              _AccountPhone(
-                                '${data['party'][key]}',
-                                international: true,
-                                label: key == 'alternatePhone'
-                                    ? '${data['party']['alternateContact'] ?? 'هاتف إضافي'}'
-                                    : null,
-                              ),
-                          const SizedBox(height: 8),
-                          _balanceBanner(
-                            context,
-                            data,
-                            key: const Key('customer-detail-balance-card'),
-                          ),
-                          if (data['party']['kind'] == 'Customer') ...[
-                            CreditLimitGauge(
-                              balance: (data['party']['balance'] as num? ?? 0),
-                              creditLimit: data['party']['creditLimit'],
-                              showUnlimited: true,
-                            ),
-                            if (Scope.of(context).isOwner)
+                            if ('${data['party']['phone'] ?? ''}'
+                                .trim()
+                                .isNotEmpty)
                               Align(
-                                alignment: Alignment.centerRight,
-                                child: TextButton.icon(
-                                  onPressed: () => _editCreditLimit(
-                                    Map<String, dynamic>.from(data['party']),
+                                alignment: AlignmentDirectional.centerStart,
+                                child: Text(
+                                  '${data['party']['phone']}',
+                                  textDirection: TextDirection.ltr,
+                                  style: appText(
+                                    13,
+                                    color: context.deen.secondary,
                                   ),
-                                  icon: const Icon(
-                                    Icons.edit_outlined,
-                                    size: 18,
-                                  ),
-                                  label: const Text('تعديل حدّ الدين'),
                                 ),
                               ),
+                            const SizedBox(height: 12),
+                            Row(children: _exports(data, showLabels: true)),
                           ],
-                          if ('${data['party']['paymentSchedule'] ?? ''}'
-                              .isNotEmpty)
-                            Text(
-                              'اتفاق الدفع: ${data['party']['paymentSchedule']}',
+                        ),
+                      )
+                    else ...[
+                      Surface(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Heading(
+                              _accountName(data!['party']),
+                              action: IconButton(
+                                tooltip: 'تعديل البطاقة',
+                                icon: const Icon(Icons.edit_outlined),
+                                onPressed: () async {
+                                  try {
+                                    final p = await Scope.of(
+                                      context,
+                                    ).api.get('/api/parties/${widget.id}');
+                                    if (!context.mounted) return;
+                                    await open(
+                                      context,
+                                      PartyForm(
+                                        supplier: p['kind'] == 'Supplier',
+                                        existing: p,
+                                      ),
+                                    );
+                                    if (mounted) refresh();
+                                  } catch (e) {
+                                    if (context.mounted) message(context, e);
+                                  }
+                                },
+                              ),
                             ),
-                        ],
+                            ..._accountNumbers(data['party']),
+                            const SizedBox(height: 8),
+                            _balanceBanner(
+                              context,
+                              data,
+                              key: const Key('customer-detail-balance-card'),
+                            ),
+                            if (data['party']['kind'] == 'Customer') ...[
+                              CreditLimitGauge(
+                                balance:
+                                    (data['party']['balance'] as num? ?? 0),
+                                creditLimit: data['party']['creditLimit'],
+                                showUnlimited: true,
+                              ),
+                              if (Scope.of(context).isOwner)
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: TextButton.icon(
+                                    onPressed: () => _editCreditLimit(
+                                      Map<String, dynamic>.from(data['party']),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 18,
+                                    ),
+                                    label: const Text('تعديل حدّ الدين'),
+                                  ),
+                                ),
+                            ],
+                            if ('${data['party']['paymentSchedule'] ?? ''}'
+                                .isNotEmpty)
+                              Text(
+                                'اتفاق الدفع: ${data['party']['paymentSchedule']}',
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                    AccountActions(
-                      supplier: data['party']['kind'] == 'Supplier',
-                      credit: (data['party']['balance'] as num? ?? 0) < 0,
-                      onAction: (kind) async {
-                        try {
-                          final current = await Scope.of(
-                            context,
-                          ).api.get('/api/parties/${widget.id}');
-                          if (!context.mounted) return;
-                          await open(
-                            context,
-                            TransactionScreen(
-                              kind: kind,
-                              party: current,
-                              supplier: current['kind'] == 'Supplier',
-                            ),
-                          );
-                          if (mounted) refresh();
-                        } catch (e) {
-                          if (context.mounted) message(context, e);
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 6),
+                      AccountActions(
+                        supplier: data['party']['kind'] == 'Supplier',
+                        credit: (data['party']['balance'] as num? ?? 0) < 0,
+                        onStatement: () => open(
+                          context,
+                          PartyDetail._statement(
+                            id: widget.id,
+                            data: data,
+                            range: range,
+                          ),
+                        ),
+                        onAction: (kind) async {
+                          try {
+                            final current = await Scope.of(
+                              context,
+                            ).api.get('/api/parties/${widget.id}');
+                            if (!context.mounted) return;
+                            await open(
+                              context,
+                              TransactionScreen(
+                                kind: kind,
+                                party: current,
+                                supplier: current['kind'] == 'Supplier',
+                              ),
+                            );
+                            if (mounted) refresh();
+                          } catch (e) {
+                            if (context.mounted) message(context, e);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 6),
+                    ],
                     Row(
                       children: [
                         Expanded(
@@ -1965,22 +1951,21 @@ class _PartyDetailState extends State<PartyDetail> {
                                 : '${day(range!.start)} — ${day(range!.end)}',
                           ),
                         ),
-                        IconButton(
-                          tooltip: 'الفترة',
-                          onPressed: () async {
-                            final r = await showDateRangePicker(
-                              context: context,
-                              firstDate: DateTime(2000),
-                              lastDate: DateTime.now(),
-                              initialDateRange: range,
-                            );
-                            if (r != null) {
-                              range = r;
-                              refresh();
-                            }
-                          },
-                          icon: const Icon(Icons.date_range),
-                        ),
+                        if (statementOnly)
+                          TextButton.icon(
+                            key: const Key('statement-period'),
+                            onPressed: _choosePeriod,
+                            icon: const Icon(Icons.date_range, size: 18),
+                            label: Text(
+                              range == null ? 'تحديد الفترة' : 'تغيير الفترة',
+                            ),
+                          )
+                        else
+                          IconButton(
+                            tooltip: 'الفترة',
+                            onPressed: _choosePeriod,
+                            icon: const Icon(Icons.date_range),
+                          ),
                         if (range != null)
                           IconButton(
                             tooltip: 'كل الفترات',
@@ -2024,7 +2009,7 @@ class _PartyDetailState extends State<PartyDetail> {
                           Text(
                             data['party']['kind'] == 'Supplier'
                                 ? 'فواتير الشراء والدفعات والمرتجعات.'
-                                : 'مشتريات الزبون والدفعات المؤكدة والمرتجعات، مع الحفاظ على الحركات المشطوبة في السجل.',
+                                : 'الديون والدفعات والمرتجعات. الحركات المشطوبة لا تغيّر الرصيد.',
                             style: appText(11, color: context.deen.secondary),
                           ),
                           const SizedBox(height: 10),
@@ -2097,7 +2082,9 @@ class _PartyDetailState extends State<PartyDetail> {
                                 (e) => entryTile(
                                   e,
                                   supplier: data['party']['kind'] == 'Supplier',
-                                  onVoid: Scope.of(context).isOwner
+                                  onVoid:
+                                      !statementOnly &&
+                                          Scope.of(context).isOwner
                                       ? () async {
                                           final reason = await askVoidReason(
                                             context,
@@ -2123,15 +2110,17 @@ class _PartyDetailState extends State<PartyDetail> {
                                           }
                                         }
                                       : null,
-                                  onConfirm: () async {
-                                    if (await Receipts.confirmTransfer(
-                                          context,
-                                          e,
-                                        ) &&
-                                        mounted) {
-                                      refresh();
-                                    }
-                                  },
+                                  onConfirm: statementOnly
+                                      ? null
+                                      : () async {
+                                          if (await Receipts.confirmTransfer(
+                                                context,
+                                                e,
+                                              ) &&
+                                              mounted) {
+                                            refresh();
+                                          }
+                                        },
                                 ),
                               )
                               .toList(),

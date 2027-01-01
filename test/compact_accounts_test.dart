@@ -84,6 +84,19 @@ void main() {
       () => fakeSession(
         populated: true,
         override: (r) {
+          if (r.path.startsWith('/api/parties/')) {
+            final id = r.path.split('/')[3];
+            final account = suppliers ? party(supplier:true) : people.singleWhere((p)=>p['id']==id);
+            if (r.path.endsWith('/statement')) {
+              return response({
+                'party':account,
+                'entries':[],
+                'openingBalance':0,
+                'closingBalance':account['balance'],
+              });
+            }
+            return response(account);
+          }
           if (r.path == '/api/$mode/overview') {
             return response({
               'total': people.length,
@@ -155,6 +168,8 @@ void main() {
       expect(find.text('الحساب صافٍ'), findsOneWidget);
       await t.tap(find.byKey(const Key('account-row-second')));
       await pumpNetwork(t);
+      expect(find.text('بطاقة حساب زبون'), findsOneWidget);
+      expect(find.byType(BottomSheet),findsNothing);
       expect(find.text('زيادة الرصيد'), findsOneWidget);
       await t.tap(find.byKey(const Key('account-payment')));
       await pumpNetwork(t);
@@ -165,6 +180,9 @@ void main() {
       expect(target.kind, 'Payment');
       expect(find.textContaining('7095'), findsOneWidget);
       Navigator.of(t.element(find.byType(TransactionScreen))).pop();
+      await pumpNetwork(t);
+      expect(find.text('بطاقة حساب زبون'), findsOneWidget);
+      await t.tap(find.byType(BackButton));
       await pumpNetwork(t);
       expect(t.widget<TextField>(field).controller!.text, 'احمد');
       await t.tap(find.byTooltip('مسح البحث'));
@@ -180,7 +198,7 @@ void main() {
       await mount(t, picker: true);
       await t.tap(find.text('pick'));
       await pumpNetwork(t);
-      expect(find.byKey(const Key('account-summary')), findsNothing);
+      expect(find.byKey(const Key('catalog-summary')), findsNothing);
       await t.tap(find.byKey(const Key('account-row-first')));
       await pumpNetwork(t);
       expect(find.text('chosen first'), findsOneWidget);
@@ -192,10 +210,10 @@ void main() {
     t,
   ) async {
     await mount(t);
-    final list = find.byType(ListView).first;
+    final list = find.byKey(const Key('catalog-scroll'));
     await t.drag(list, const Offset(0, -630));
     await pumpNetwork(t);
-    final controller = t.widget<ListView>(list).controller!;
+    final controller = t.widget<CustomScrollView>(list).controller!;
     final before = controller.offset;
     expect(before, greaterThan(200));
     expect(
@@ -208,6 +226,10 @@ void main() {
     await pumpNetwork(t);
     Navigator.of(t.element(find.byType(TransactionScreen))).pop();
     await pumpNetwork(t);
+    expect(find.byType(PartyDetail),findsOneWidget);
+    await t.tap(find.byType(BackButton));
+    await pumpNetwork(t);
+    expect(find.byKey(const Key('catalog-scroll')),findsOneWidget);
     expect(controller.offset, closeTo(before, 1));
   });
 

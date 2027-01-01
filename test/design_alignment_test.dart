@@ -55,6 +55,9 @@ void main() {
         populated: true,
         override: (r) {
           calls.add(r.path);
+          if (r.path == '/api/parties/supplier-1/statement') {
+            return response({'party':party(supplier:true),'entries':[],'openingBalance':0,'closingBalance':125.50});
+          }
           return null;
         },
       ),
@@ -69,18 +72,27 @@ void main() {
       ),
     );
     await pumpNetwork(t);
-    expect(find.text('فاتورة شراء'),findsNothing);
+    expect(find.byKey(const Key('accounts-invoice')),findsOneWidget);
+    expect(find.byKey(const Key('account-invoice')),findsNothing);
     await t.tap(find.text('شركة النور للتوريد'));
     await pumpNetwork(t);
-    expect(find.text('فاتورة شراء'),findsOneWidget);
-    expect(find.text('دفع للمورد'),findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'فاتورة شراء').hitTestable(),findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'دفع للمورد').hitTestable(),findsOneWidget);
     expect(find.text('كشف الحساب'),findsOneWidget);
-    expect(find.text('تفاصيل المورد'),findsOneWidget);
-    expect(calls.where((p)=>p.endsWith('/statement')),isEmpty);
+    expect(find.byType(BottomSheet),findsNothing);
+    expect(find.byType(SupplierDetail),findsOneWidget);
+    expect(find.text('بطاقة حساب مورد'),findsOneWidget);
+    expect(calls.where((p)=>p.endsWith('/statement')),['/api/parties/supplier-1/statement']);
     await t.tap(find.byKey(const Key('open-account-statement')));
     await pumpNetwork(t);
     expect(find.byType(PartyDetail),findsOneWidget);
-    expect(calls,contains('/api/parties/supplier-1/statement'));
+    expect(find.text('شركة النور للتوريد'),findsOneWidget);
+    expect(find.byKey(const Key('statement-header')),findsOneWidget);
+    expect(find.text('مدفوع للمورد'),findsOneWidget);
+    expect(calls.where((p)=>p.endsWith('/statement')),['/api/parties/supplier-1/statement']);
+    await t.tap(find.byType(BackButton));
+    await pumpNetwork(t);
+    expect(find.byType(SupplierDetail),findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
@@ -103,7 +115,7 @@ void main() {
       ),
     );
     await t.pumpAndSettle();
-    expect(find.text('فتح مسودة إيصال عبر واتساب بعد الحفظ'), findsNothing);
+    expect(find.byKey(const Key('payment-receipt')), findsNothing);
     expect(find.text('دفع للمورد'), findsOneWidget);
     expect(t.takeException(), isNull);
   });

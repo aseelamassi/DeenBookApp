@@ -155,7 +155,7 @@ void main() {
   for (final supplier in [true, false]) {
     for (final brightness in Brightness.values) {
       testWidgets(
-        'Equal RTL account buttons and full-width return, supplier=$supplier $brightness',
+        'Equal RTL account buttons and paired statement button, supplier=$supplier $brightness',
         (t) async {
           viewport(t, 320);
           final s = (await t.runAsync(
@@ -197,8 +197,13 @@ void main() {
           expect(a.top, b.top);
           expect(a.left, greaterThan(b.right));
           expect(a.height, greaterThanOrEqualTo(48));
-          expect(c.left, b.left);
+          final d = t.getRect(find.byKey(const Key('open-account-statement')));
+          expect(c.left, a.left);
           expect(c.right, a.right);
+          expect(d.left,b.left);
+          expect(d.right,b.right);
+          expect(d.size,c.size);
+          expect(d.top,c.top);
           expect(c.top, greaterThan(a.bottom));
           expect(Theme.of(t.element(actions)).brightness, brightness);
           expect(t.takeException(), isNull);
@@ -288,8 +293,8 @@ void main() {
           ),
         );
         await pumpNetwork(t);
-        await t.tap(find.byKey(const Key('account-summary')));
-        await pumpNetwork(t);
+        expect(find.byKey(const Key('catalog-summary')), findsOneWidget);
+        expect(find.byKey(const Key('account-history')).hitTestable(), findsOneWidget);
         await t.tap(find.byKey(const Key('account-history')));
         await pumpNetwork(t);
         expect(find.byType(HistoryScreen), findsOneWidget);
